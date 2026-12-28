@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
 
-export function Home({ net, onCards, onRules }: { net: Net; onCards: () => void; onRules: () => void }) {
+export function Home({ net, sound, onCards, onRules }: { net: Net; sound: ReactNode; onCards: () => void; onRules: () => void }) {
   const s = net.state;
   const [typed, setTyped] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -16,6 +16,7 @@ export function Home({ net, onCards, onRules }: { net: Net; onCards: () => void;
   const named = name.trim().length > 0;
   return (
     <main className="app" style={{ paddingTop: 22 }}>
+      <div className="homeSound">{sound}</div>
       <section className="hero">
         <div className="heroArt" style={{ backgroundImage: `url(${asset("/art/scenes/title.webp")})` }} />
         <div className="heroContent">

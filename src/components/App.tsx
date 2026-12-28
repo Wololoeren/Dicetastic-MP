@@ -23,20 +23,22 @@ export default function App() {
   const { volume, setVolume, play } = useAudio(track);
   const rules = sheet === "rules" && <Rules onClose={() => setSheet(null)} />;
 
-  if (cards) return <Gallery onBack={() => setCards(false)} />;
-  if (phase === "home") return <><Home net={net} onCards={() => setCards(true)} onRules={() => setSheet("rules")} />{rules}</>;
+  const sound = <Volume volume={volume} onChange={setVolume} test={() => play("dice")} />;
+
+  if (cards) return <Gallery onBack={() => setCards(false)} sound={sound} />;
+  if (phase === "home") return <><Home net={net} sound={sound} onCards={() => setCards(true)} onRules={() => setSheet("rules")} />{rules}</>;
   return (
     <main className={`app${phase === "game" ? " atTable" : ""}`}>
       <div className="backdrop" style={{ backgroundImage: `url(${asset("/art/scenes/table.webp")})` }} />
       <div className="topBar">
         <button type="button" className="barButton" onClick={() => setSheet("leave")}>Leave</button>
-        {lobby?.code && <span className="barText">{lobby.code}</span>}
+        {lobby?.code && <span className="barText tableCode">{lobby.code}</span>}
         {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : `Round ${g.round}`}</span>}
         {g?.phase === "play" && <span className="barText wide">Class deck {g.classLeft} · Ability deck {g.abilityLeft}</span>}
         <span className="barEnd">
-          {g && <button type="button" className="barButton" onClick={() => setSheet("log")}>Log</button>}
+          {g && <button type="button" className="barButton logButton" onClick={() => setSheet("log")}>Log</button>}
           <button type="button" className="barButton" onClick={() => setSheet("rules")}>Rules</button>
-          <Volume volume={volume} onChange={setVolume} test={() => play("dice")} />
+          {sound}
         </span>
       </div>
       {lost && <p className="notice lostBar" role="alert">The connection to the host is lost. Reconnecting; a bot plays for you until then.</p>}

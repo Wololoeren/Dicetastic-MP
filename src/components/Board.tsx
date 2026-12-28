@@ -106,7 +106,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
           <>
             {g.phase === "setup" && <Starter view={view} />}
             {g.roll && (
-              <>
+              <div className="rollPart">
                 <h3>{g.players[g.roll.seat].name}{"’"}s {g.roll.kind} roll</h3>
                 <div className="diceRow">
                   {g.roll.dice.map((d, i) => (
@@ -115,15 +115,17 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
                   ))}
                 </div>
                 <Sum view={view} dice={ask?.kind === "act" ? dice : []} />
-              </>
+              </div>
             )}
+            <div className="askPart">
             {asWho ? (
               <>
                 <h3>Play {ABILITIES[asWho.id].name} as if who played it?</h3>
                 <div className="actRow">{asWho.as.map((s) => <button key={s} type="button" className="btnGhost" onClick={() => playIt(asWho, s)}>{s === you ? "Me" : g.players[s].name}</button>)}<button type="button" className="btnGhost" onClick={() => setAsWho(null)}>Cancel</button></div>
               </>
             ) : ask ? <Question view={view} ask={ask} dice={dice} send={send} at={net.state.at} cardPick={!!cardPick} onCards={() => setAside(false)} /> : <Waiting view={view} />}
-            <ul className="trayTail">{g.log.filter((l) => !l.turn).slice(ask ? -1 : -3).map((l) => <li key={l.n} title={l.text}>{l.text}</li>)}</ul>
+            </div>
+            <p className="trayTail">{g.log.filter((l) => !l.turn).at(-1)?.text}</p>
           </>
         )}
       </div>
@@ -137,7 +139,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
               </div>
             ))}
           </div>
-          <div className={`hand${(me.hand?.length ?? 0) > 3 ? " many" : ""}`} style={{ "--n": me.hand?.length ?? 0 } as CSSProperties}>
+          <div className={`hand${(me.hand?.length ?? 0) > 2 ? " many" : ""}`} style={{ "--n": me.hand?.length ?? 0 } as CSSProperties}>
             {!me.hand?.length && <p className="emptyHand">No ability cards</p>}
             {me.hand?.map((c) => {
               const p = canPlay(c.uid);
@@ -152,6 +154,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
         </div>
         <Seat area="" mine {...seatProps(you)} />
       </div>
+      <LogPanel log={g.log} />
 
       {cardPick && !aside && <Picker ask={cardPick} picks={picks} setPicks={setPicks} send={send} clock={<Clock left={view.left} at={net.state.at} />} onAside={() => setAside(true)} />}
       {g.shown && g.shown.n > first.shown && (
@@ -169,6 +172,22 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
         </Sheet>
       )}
     </div>
+  );
+}
+
+/** The newest line is at the bottom; it follows along unless you scroll up to read back. */
+function LogPanel({ log }: { log: View["g"]["log"] }) {
+  const list = useRef<HTMLUListElement>(null);
+  const follow = useRef(true);
+  const last = log.at(-1)?.n;
+  useEffect(() => { if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [last]);
+  return (
+    <section className="logPanel" aria-label="Log">
+      <h3>Log</h3>
+      <ul ref={list} className="log" tabIndex={0} onScroll={(e) => { const t = e.currentTarget; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24; }}>
+        {log.map((l) => <li key={l.n} className={l.turn ? "turn" : undefined}>{l.text}</li>)}
+      </ul>
+    </section>
   );
 }
 
@@ -216,14 +235,14 @@ function Seat({ view, seat, area, mine, first, aimed, pick, onZoom }: { view: Vi
         {!mine && <span className="count" title={`${p.cards} ability cards`}><Icon name="cards" label="Ability cards" />{p.cards}</span>}
       </div>
       {g.phase !== "setup" && <span className="hpBar"><span style={{ width: `${(100 * p.hp) / Math.max(1, p.max)}%` }} /><b>{p.hp} / {p.max}</b></span>}
-      {!mine && <div className="tokens">{p.classes.map((c) => <ClassToken key={c.uid} inst={c} disabled={!g.classesOn && g.phase === "play"} onClick={() => onZoom({ cls: c.id, uid: c.uid })} />)}</div>}
+      {!mine && <div className="tokens">{p.classes.map((c) => <ClassToken key={c.uid} inst={c} disabled={!g.classesOn && g.phase === "play"} onClick={() => onZoom({ cls: c.id, uid: c.uid })} />)}{p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}</div>}
       <div className="badges">
         {dead && <span className="chip cGone"><Icon name="skull" />Dead</span>}
         {aimed && <span className="chip cRage"><Icon name="sword" />Target</span>}
         {p.untargetable && <span className="chip cCurse"><Icon name="eye" />Untargetable</span>}
         {limit < Infinity && <span className="chip">Class-limit {limit}</span>}
         {hand !== 3 && <span className="chip">Hand-limit {hand}</span>}
-        {p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
+        {mine && p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
       </div>
       <Floats g={g} seat={seat} from={first} />
     </div>
@@ -264,12 +283,11 @@ function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View
   if (ask.kind === "window") return (
     <>
       <h3>{ask.title}</h3>
-      <p className="trayNote">{ask.plays.length ? "You may respond: the cards you can play now are lit." : "You may respond."}</p>
+      <p className="trayNote">{ask.plays.length ? "You may respond: the cards you can play now are lit." : "You may respond."} {clock}</p>
       <div className="actRow">
         {ask.acts.map((a) => <button key={a.id} type="button" className="btnGhost" onClick={() => send({ act: a.id })}>{a.label}</button>)}
         <button type="button" className="btnEpic blue" onClick={() => send({ pass: true })}>Pass</button>
       </div>
-      {clock}
     </>
   );
   if (ask.kind === "act") return (
@@ -289,13 +307,12 @@ function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View
   const die = ask.options.some((o) => o.die !== undefined);
   return (
     <>
-      <h3>{ask.title}</h3>
+      <h3>{ask.title} {clock}</h3>
       <div className="actRow">
         {die ? <button type="button" className="btnEpic" disabled={dice.length < ask.min || dice.length > ask.max} onClick={() => send({ pick: dice.map(String) })}>Confirm</button>
           : ask.options.map((o) => <button key={o.id} type="button" className="btnGhost" onClick={() => send({ pick: [o.id] })}>{o.label}{o.seat === view.you ? " (you)" : ""}</button>)}
         {ask.min === 0 && <button type="button" className="btnGhost" onClick={() => send({ pick: [] })}>No</button>}
       </div>
-      {clock}
     </>
   );
 }

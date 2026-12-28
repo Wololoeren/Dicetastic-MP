@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ABILITY_LIST, CLASS_LIST } from "@/game/cards";
 import { AbilityCard, ClassCard } from "./Cards";
 
 const TAGS = ["Good", "Lawful", "Neutral", "Chaotic", "Evil"];
 
-export default function Gallery({ onBack }: { onBack: () => void }) {
+export default function Gallery({ onBack, sound }: { onBack: () => void; sound: ReactNode }) {
   const [tab, setTab] = useState<"classes" | "abilities">("classes");
   const [tag, setTag] = useState<string | null>(null);
   const [find, setFind] = useState("");
@@ -15,7 +15,7 @@ export default function Gallery({ onBack }: { onBack: () => void }) {
   const none = tab === "classes" ? !classes.length : !abilities.length;
   return (
     <main className="app">
-      <div className="topBar"><button type="button" className="barButton" onClick={onBack}>Back</button><span className="barText">Vanilla set</span></div>
+      <div className="topBar"><button type="button" className="barButton" onClick={onBack}>Back</button><span className="barText">Vanilla set</span><span className="barEnd">{sound}</span></div>
       <section className="gallery">
         <h1 className="sectionTitle"><span>The cards</span></h1>
         <div className="filters">
