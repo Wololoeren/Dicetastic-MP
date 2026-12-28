@@ -1,0 +1,59 @@
+"use client";
+import { useState } from "react";
+import { alive } from "@/game/engine";
+import type { Player } from "@/game/types";
+import { asset } from "@/lib/assets";
+import { useSession } from "@/net/session";
+import { useAudio, type Track } from "./audio";
+import Board from "./Board";
+import Gallery from "./Gallery";
+import { Home, LobbyScreen } from "./Menus";
+import Rules from "./Rules";
+import Sheet from "./Sheet";
+import Volume from "./Volume";
+
+export default function App() {
+  const net = useSession();
+  const { phase, view, lobby, lost, error } = net.state;
+  const [cards, setCards] = useState(false);
+  const [sheet, setSheet] = useState<"rules" | "log" | "leave" | null>(null);
+  const g = view?.g;
+  const last = g && g.phase === "play" && [0, 1].some((t) => g.players.filter((p) => p.team === t && alive(p as unknown as Player)).length === 1);
+  const track: Track = phase === "home" ? "title" : !g || g.phase === "setup" || g.phase === "draft" ? "lobby" : last ? "showdown" : (lobby?.code ?? "A").charCodeAt(0) % 2 ? "battle1" : "battle2";
+  const { volume, setVolume, play } = useAudio(track);
+  const rules = sheet === "rules" && <Rules onClose={() => setSheet(null)} />;
+
+  if (cards) return <Gallery onBack={() => setCards(false)} />;
+  if (phase === "home") return <><Home net={net} onCards={() => setCards(true)} onRules={() => setSheet("rules")} />{rules}</>;
+  return (
+    <main className={`app${phase === "game" ? " atTable" : ""}`}>
+      <div className="backdrop" style={{ backgroundImage: `url(${asset("/art/scenes/table.webp")})` }} />
+      <div className="topBar">
+        <button type="button" className="barButton" onClick={() => setSheet("leave")}>Leave</button>
+        {lobby?.code && <span className="barText">{lobby.code}</span>}
+        {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : `Round ${g.round}`}</span>}
+        {g?.phase === "play" && <span className="barText wide">Class deck {g.classLeft} · Ability deck {g.abilityLeft}</span>}
+        <span className="barEnd">
+          {g && <button type="button" className="barButton" onClick={() => setSheet("log")}>Log</button>}
+          <button type="button" className="barButton" onClick={() => setSheet("rules")}>Rules</button>
+          <Volume volume={volume} onChange={setVolume} test={() => play("dice")} />
+        </span>
+      </div>
+      {lost && <p className="notice lostBar" role="alert">The connection to the host is lost. Reconnecting; a bot plays for you until then.</p>}
+      {phase === "opening" && <p className="lead" role="status">{error ?? "Connecting…"}</p>}
+      {phase === "lobby" && <LobbyScreen net={net} />}
+      {phase === "game" && view && <Board net={net} view={view} play={play} />}
+      {rules}
+      {sheet === "log" && g && (
+        <Sheet title="Log" onClose={() => setSheet(null)}>
+          <ul className="log">{[...g.log].reverse().map((l) => <li key={l.n} className={l.turn ? "turn" : undefined}>{l.text}</li>)}</ul>
+        </Sheet>
+      )}
+      {sheet === "leave" && (
+        <Sheet title="Leave the table?" onClose={() => setSheet(null)} foot={<button type="button" className="btnEpic" onClick={() => { setSheet(null); net.leave(); }}>Leave</button>}>
+          <p className="lead">{net.state.host ? "You are the host: the game ends for everybody." : "A bot takes over your seat."}</p>
+        </Sheet>
+      )}
+    </main>
+  );
+}

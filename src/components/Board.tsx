@@ -1,0 +1,375 @@
+"use client";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ABILITIES, CLASSES } from "@/game/cards";
+import { alive as living, classLimit, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
+import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
+import type { Net } from "@/net/session";
+import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
+import type { Line, Sound } from "./audio";
+import { AbilityCard, AbilityToken, ClassCard, ClassToken, gains } from "./Cards";
+import DieFace from "./Dice";
+import Icon from "./Icon";
+import Sheet from "./Sheet";
+
+type Zoom = { cls: string; uid?: number } | { ability: string; copy?: number };
+type Send = (a: Omit<Answer, "seat">) => void;
+/** Cards that wait for their moment; all others can be played whenever nothing is half resolved. */
+const TIMED = new Set(["shield", "heal", "luck", "assist", "bless", "curse", "critical-hit", "dagger", "supercharged", "steal", "backstab"]);
+const alive = (p: PlayerView) => living(p as unknown as Player);
+
+function Clock({ left, at }: { left: number | null; at: number }) {
+  const [now, setNow] = useState(at);
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [at]);
+  if (left === null) return null;
+  const s = Math.max(0, Math.ceil((left - (now - at)) / 1000));
+  return <span className={`clock${s <= 5 ? " hurry" : ""}`} aria-label={`${s} seconds left`}>{s}</span>;
+}
+
+function Floats({ g, seat, from }: { g: View["g"]; seat: number; from: number }) {
+  return <span className="floats" aria-hidden="true">{g.fx.filter((f) => f.seat === seat && f.n > from).slice(-5).map((f, i) => <span key={f.n} className={`float ${f.kind}`} style={{ top: i * 26 - 20, left: ((f.n * 17) % 60) - 30 }}>{f.text}</span>)}</span>;
+}
+
+/** Plays a sound for everything that changed since the last view. */
+function useSounds(view: View, play: (n: Sound | Line, folder?: "sfx" | "voice") => void) {
+  const old = useRef<View | null>(null);
+  useEffect(() => {
+    const a = old.current, g = view.g;
+    old.current = view;
+    if (!a) return;
+    const fx = g.fx.filter((f) => f.n > (a.g.fx.at(-1)?.n ?? 0));
+    if (g.roll && (g.roll.throws !== a.g.roll?.throws || g.roll.kind !== a.g.roll.kind)) play("dice");
+    if (g.shown && g.shown.n !== a.g.shown?.n) play("card");
+    if (fx.some((f) => f.kind === "hurt")) play(fx.some((f) => f.kind === "hurt" && f.seat === view.you) ? "hurt" : "hit");
+    else if (fx.some((f) => f.kind === "heal")) play("heal");
+    else if (fx.some((f) => f.kind === "block")) play("block");
+    if (g.phase === "over" && a.g.phase !== "over") play(g.winner === "draw" ? "draw" : g.winner === g.players[view.you].team ? "victory" : "defeat", "voice");
+    else if (g.round === 1 && a.g.round === 0) play("fight", "voice");
+    else if (fx.some((f) => f.text === "Rollover!")) play("rollover", "voice");
+    else if (g.roll?.kind === "damage" && g.roll.tn > 6 && a.g.roll?.kind !== "damage") play("overcharge", "voice");
+    else if (g.phase === "play" && g.turn === view.you && a.g.turn !== view.you && alive(g.players[view.you])) play("your-turn", "voice");
+  }, [view, play]);
+}
+
+export default function Board({ net, view, play }: { net: Net; view: View; play: (n: Sound | Line, folder?: "sfx" | "voice") => void }) {
+  const { g, you, ask } = view;
+  const game = g as unknown as Game;
+  const me = g.players[you];
+  const [first] = useState({ fx: g.fx.at(-1)?.n ?? 0, shown: g.shown?.n ?? 0 });
+  const [zoom, setZoom] = useState<Zoom | null>(null);
+  const [dice, setDice] = useState<number[]>([]);
+  const [picks, setPicks] = useState<string[]>([]);
+  const [card, setCard] = useState<number | null>(null);
+  const [asWho, setAsWho] = useState<Play | null>(null);
+  const [aside, setAside] = useState(false);
+  useSounds(view, play);
+
+  // A new question or a new throw: forget what was selected for the last one.
+  const moment = `${ask?.id}/${g.roll?.kind}/${g.roll?.throws}`;
+  const [seen, setSeen] = useState(moment);
+  if (seen !== moment) { setSeen(moment); setDice([]); setPicks([]); setAside(false); }
+
+  const send: Send = (a) => { if (ask) net.answer(ask.group, a); };
+  const now = view.plays.length ? view.plays : ask?.plays ?? [];
+  const soon = g.phase === "play" ? playable(game, you, true).filter((p) => !TIMED.has(p.id) && !now.some((n) => n.uid === p.uid)) : [];
+  const canPlay = (uid: number) => now.find((p) => p.uid === uid) ?? soon.find((p) => p.uid === uid);
+  const playIt = (p: Play, as?: number) => {
+    if (as === undefined && p.as.length > 1) return setAsWho(p);
+    const a = { play: { uid: p.uid, as: as ?? p.as[0] } };
+    if (ask && now.includes(p)) send(a); else net.interrupt(a);
+    setCard(null);
+    setAsWho(null);
+  };
+
+  if (g.phase === "draft") return <Draft view={view} at={net.state.at} send={send} />;
+
+  const pickSeats = ask?.kind === "pick" ? ask.options.filter((o) => o.seat !== undefined) : [];
+  const target = g.phase === "play" && g.round > 0 && alive(g.players[g.turn]) ? mainTarget(game, g.turn) : null;
+  const seatProps = (seat: number) => ({
+    view, seat, first: first.fx, aimed: target === seat, onZoom: setZoom,
+    pick: pickSeats.find((o) => o.seat === seat) ? () => send({ pick: [String(seat)] }) : undefined,
+  });
+  const cardPick = ask?.kind === "pick" && ask.options.some((o) => o.cls || o.ability) ? ask : null;
+  const freeDice = g.roll ? freeIdx(g.roll) : [];
+  const diePick = ask?.kind === "pick" && ask.options.some((o) => o.die !== undefined) ? ask : null;
+  const choosing = !!diePick || (ask?.kind === "act" && ask.acts.some((a) => a.max > 0));
+  const zoomed = zoom && "cls" in zoom && zoom.uid !== undefined ? g.players.flatMap((p) => p.classes).find((c) => c.uid === zoom.uid) : undefined;
+
+  return (
+    <div className={`board${g.phase === "over" ? " over" : ""}`}>
+      {[1, 2, 3, 4, 5].map((i) => <Seat key={i} area={`s${i}`} {...seatProps((you + i) % 6)} />)}
+      <div className="tray" aria-live="polite">
+        {g.phase === "over" ? <Result view={view} net={net} /> : (
+          <>
+            {g.phase === "setup" && <Starter view={view} />}
+            {g.roll && (
+              <>
+                <h3>{g.players[g.roll.seat].name}{"’"}s {g.roll.kind} roll</h3>
+                <div className="diceRow">
+                  {g.roll.dice.map((d, i) => (
+                    <DieFace key={i} die={d} index={i} throws={g.roll!.throws} selected={dice.includes(i)} hit={d.hit || (g.roll!.kind === "damage" && !d.held && g.roll!.throws > 0 && isMatch(game, g.roll!, d.v))}
+                      onClick={choosing && freeDice.includes(i) ? () => setDice(dice.includes(i) ? dice.filter((x) => x !== i) : [...dice, i]) : undefined} />
+                  ))}
+                </div>
+                <Sum view={view} dice={ask?.kind === "act" ? dice : []} />
+              </>
+            )}
+            {asWho ? (
+              <>
+                <h3>Play {ABILITIES[asWho.id].name} as if who played it?</h3>
+                <div className="actRow">{asWho.as.map((s) => <button key={s} type="button" className="btnGhost" onClick={() => playIt(asWho, s)}>{s === you ? "Me" : g.players[s].name}</button>)}<button type="button" className="btnGhost" onClick={() => setAsWho(null)}>Cancel</button></div>
+              </>
+            ) : ask ? <Question view={view} ask={ask} dice={dice} send={send} at={net.state.at} cardPick={!!cardPick} onCards={() => setAside(false)} /> : <Waiting view={view} />}
+            <ul className="trayTail">{g.log.filter((l) => !l.turn).slice(ask ? -1 : -3).map((l) => <li key={l.n} title={l.text}>{l.text}</li>)}</ul>
+          </>
+        )}
+      </div>
+
+      <div className="mySide">
+        <div className="mine">
+          <div className={`party${me.classes.length > 3 ? " many" : ""}`} style={{ "--n": me.classes.length } as CSSProperties}>
+            {me.classes.map((c) => (
+              <div className="slot" key={c.uid}>
+                <ClassCard id={c.id} inst={c} className={`small${g.classesOn ? "" : " off"}`} onClick={() => setZoom({ cls: c.id, uid: c.uid })} under={gains(c) ? <span className="price">{gains(c)}</span> : undefined} />
+              </div>
+            ))}
+          </div>
+          <div className={`hand${(me.hand?.length ?? 0) > 3 ? " many" : ""}`} style={{ "--n": me.hand?.length ?? 0 } as CSSProperties}>
+            {!me.hand?.length && <p className="emptyHand">No ability cards</p>}
+            {me.hand?.map((c) => {
+              const p = canPlay(c.uid);
+              return (
+                <div className="slot" key={c.uid}>
+                  <AbilityCard id={c.id} copy={c.copy} className={`small${now.some((x) => x.uid === c.uid) ? " ready" : ""}`} pressed={card === c.uid && !!p} onClick={() => (p ? setCard(card === c.uid ? null : c.uid) : setZoom({ ability: c.id, copy: c.copy }))} />
+                  {card === c.uid && p && <button type="button" className="btnEpic playIt" onClick={() => playIt(p)}>Play</button>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <Seat area="" mine {...seatProps(you)} />
+      </div>
+
+      {cardPick && !aside && <Picker ask={cardPick} picks={picks} setPicks={setPicks} send={send} clock={<Clock left={view.left} at={net.state.at} />} onAside={() => setAside(true)} />}
+      {g.shown && g.shown.n > first.shown && (
+        <div className="shown" key={g.shown.n}>
+          <p>{g.players[g.shown.seat].name}{g.shown.as !== undefined && ` as ${g.players[g.shown.as].name}`}</p>
+          <AbilityCard id={g.shown.ability} copy={g.shown.copy} />
+        </div>
+      )}
+      {zoom && (
+        <Sheet title={"cls" in zoom ? CLASSES[zoom.cls].name : ABILITIES[zoom.ability].name} onClose={() => setZoom(null)}>
+          <div className="zoom">
+            {"cls" in zoom ? <ClassCard id={zoom.cls} inst={zoomed} /> : <AbilityCard id={zoom.ability} copy={zoom.copy} />}
+            {zoomed && <ClassNotes c={zoomed} view={view} net={net} />}
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function ClassNotes({ c, view, net }: { c: ClassInst; view: View; net: Net }) {
+  const { g, you } = view;
+  const mine = g.players[you].classes;
+  const i = mine.findIndex((x) => x.uid === c.uid);
+  const move = (by: number) => {
+    const order = mine.map((x) => x.uid);
+    [order[i], order[i + by]] = [order[i + by], order[i]];
+    net.interrupt({ order });
+  };
+  const until = c.shared && { discard: "until Druid is discarded", turn: `until the start of ${g.players[c.shared.by]?.name}’s next turn`, card: `until ${g.players[c.shared.by]?.name} plays another ability card` }[c.shared.until];
+  return (
+    <>
+      {until && <p className="lead" style={{ margin: 0 }}>Shared {until}.</p>}
+      {!!c.perm && <p className="lead" style={{ margin: 0 }}>Permanent +{c.perm} to attack-score{c.permHeal ? ` and +${c.permHeal} to Healing` : ""}.</p>}
+      {!!c.bank && <p className="lead" style={{ margin: 0 }}>+{c.bank} to attack-score for the next attack.</p>}
+      {i >= 0 && AUTO_DEFAULT.includes(c.id) && (
+        <label><input type="checkbox" checked={view.auto.includes(c.id)} onChange={(e) => net.auto(c.id, e.target.checked)} /> Always use this Active without asking</label>
+      )}
+      {i >= 0 && mine.length > 1 && g.turn === you && (
+        <div className="actRow">
+          <button type="button" className="btnGhost" disabled={i === 0} onClick={() => move(-1)}>Move left</button>
+          <button type="button" className="btnGhost" disabled={i === mine.length - 1} onClick={() => move(1)}>Move right</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Seat({ view, seat, area, mine, first, aimed, pick, onZoom }: { view: View; seat: number; area: string; mine?: boolean; first: number; aimed: boolean; pick?: () => void; onZoom: (z: Zoom) => void }) {
+  const { g } = view;
+  const p = g.players[seat], s = view.seats[seat];
+  const game = g as unknown as Game;
+  const dead = g.phase !== "setup" && !alive(p);
+  const limit = g.phase === "play" ? classLimit(game, seat) : Infinity;
+  const hand = g.phase === "play" ? handLimit(game, seat) : 3;
+  return (
+    <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined}>
+      {pick && <button type="button" className="seatPick" onClick={pick} aria-label={`Choose ${p.name}`} />}
+      <div className="seatHead">
+        <i className="pip" aria-hidden="true" /><b>{p.name}</b>
+        <small>{mine ? `Team ${"AB"[p.team]}` : s.kind === "bot" ? "bot" : s.online ? "" : "bot fills in"}</small>
+        {!mine && <span className="count" title={`${p.cards} ability cards`}><Icon name="cards" label="Ability cards" />{p.cards}</span>}
+      </div>
+      {g.phase !== "setup" && <span className="hpBar"><span style={{ width: `${(100 * p.hp) / Math.max(1, p.max)}%` }} /><b>{p.hp} / {p.max}</b></span>}
+      {!mine && <div className="tokens">{p.classes.map((c) => <ClassToken key={c.uid} inst={c} disabled={!g.classesOn && g.phase === "play"} onClick={() => onZoom({ cls: c.id, uid: c.uid })} />)}</div>}
+      <div className="badges">
+        {dead && <span className="chip cGone"><Icon name="skull" />Dead</span>}
+        {aimed && <span className="chip cRage"><Icon name="sword" />Target</span>}
+        {p.untargetable && <span className="chip cCurse"><Icon name="eye" />Untargetable</span>}
+        {limit < Infinity && <span className="chip">Class-limit {limit}</span>}
+        {hand !== 3 && <span className="chip">Hand-limit {hand}</span>}
+        {p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
+      </div>
+      <Floats g={g} seat={seat} from={first} />
+    </div>
+  );
+}
+
+/** What the dice add up to so far. */
+function Sum({ view, dice }: { view: View; dice: number[] }) {
+  const r = view.g.roll!;
+  const game = view.g as unknown as Game;
+  if (r.kind === "attack") {
+    const bonus = scoreBonus(game, r.seat);
+    const n = bonus.reduce((a, b) => a + b.n, 0);
+    const sum = r.sum + dice.reduce((a, i) => a + r.dice[i].v, 0);
+    if (r.score !== undefined) return <p className="sum"><span>Attack-score <b>{r.score}</b></span></p>;
+    return (
+      <p className="sum">
+        <span>Set aside <b>{sum}</b></span>
+        {!!n && <small title={bonus.map((b) => `${b.from} ${b.n > 0 ? "+" : ""}${b.n}`).join(", ")}>{n > 0 ? "+" : "−"}{Math.abs(n)} from {bonus.map((b) => b.from).join(", ")} = {sum + n}</small>}
+      </p>
+    );
+  }
+  return (
+    <p className="sum">
+      <span>Target number <b>{r.tn}</b></span>
+      <span>Damage <b>{r.total ?? Math.max(0, r.sum + r.perDie * r.count) * r.times}</b></span>
+      {r.tn > 6 && <small>Overcharge: 6{"’"}s count as {r.tn}</small>}
+      {r.rollovers > 0 && <small>Rollover ×{r.rollovers}</small>}
+    </p>
+  );
+}
+
+function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View; ask: AskData; dice: number[]; send: Send; at: number; cardPick: boolean; onCards: () => void }) {
+  const { g } = view;
+  const game = g as unknown as Game;
+  const clock = <Clock left={view.left} at={at} />;
+  if (cardPick) return <div className="actRow"><button type="button" className="btnEpic" onClick={onCards}>Back to your choice</button>{clock}</div>;
+  if (ask.kind === "window") return (
+    <>
+      <h3>{ask.title}</h3>
+      <p className="trayNote">{ask.plays.length ? "You may respond: the cards you can play now are lit." : "You may respond."}</p>
+      <div className="actRow">
+        {ask.acts.map((a) => <button key={a.id} type="button" className="btnGhost" onClick={() => send({ act: a.id })}>{a.label}</button>)}
+        <button type="button" className="btnEpic blue" onClick={() => send({ pass: true })}>Pass</button>
+      </div>
+      {clock}
+    </>
+  );
+  if (ask.kind === "act") return (
+    <>
+      {!g.roll && <h3>{ask.title}</h3>}
+      <p className="trayNote">{g.roll?.kind === "attack" && freeIdx(g.roll).length ? `Set aside at least ${minSetAside(game, view.you, freeIdx(g.roll).length)}.` : ask.text} {clock}</p>
+      <div className="actRow">
+        {ask.acts.map((a) => {
+          const n = a.max === 0 ? [] : dice;
+          const ok = n.length >= a.min && n.length <= a.max && (!n.length || validAct(g.roll!, a.id, n));
+          return <button key={a.id} type="button" className={a.main ? "btnEpic" : "btnGhost"} title={a.hint} disabled={!ok} onClick={() => send({ act: a.id, dice: n })}>{a.label}{a.id === "set" && dice.length ? ` ${dice.length}` : ""}</button>;
+        })}
+      </div>
+      {ask.acts.some((a) => a.hint) && <p className="trayNote">{ask.acts.filter((a) => a.hint).map((a) => `${a.label.split(":")[0]}: ${a.hint}`).join(" ")}</p>}
+    </>
+  );
+  const die = ask.options.some((o) => o.die !== undefined);
+  return (
+    <>
+      <h3>{ask.title}</h3>
+      <div className="actRow">
+        {die ? <button type="button" className="btnEpic" disabled={dice.length < ask.min || dice.length > ask.max} onClick={() => send({ pick: dice.map(String) })}>Confirm</button>
+          : ask.options.map((o) => <button key={o.id} type="button" className="btnGhost" onClick={() => send({ pick: [o.id] })}>{o.label}{o.seat === view.you ? " (you)" : ""}</button>)}
+        {ask.min === 0 && <button type="button" className="btnGhost" onClick={() => send({ pick: [] })}>No</button>}
+      </div>
+      {clock}
+    </>
+  );
+}
+
+function Waiting({ view }: { view: View }) {
+  const names = view.waiting.map((s) => view.g.players[s].name);
+  return <p className="trayNote" role="status">{view.responding ? "Others may respond…" : names.length ? `${names.join(", ")} is deciding…` : " "}</p>;
+}
+
+function Picker({ ask, picks, setPicks, send, clock, onAside }: { ask: AskData; picks: string[]; setPicks: (p: string[]) => void; send: Send; clock: ReactNode; onAside: () => void }) {
+  const many = ask.max > 1;
+  const choose = (id: string) => (many ? setPicks(picks.includes(id) ? picks.filter((x) => x !== id) : [...picks, id]) : send({ pick: [id] }));
+  return (
+    <div className="picker" role="dialog" aria-label={ask.title}>
+      <div className="panel">
+        <h3>{ask.title} {clock}</h3>
+        <div className="cardRow">
+          {ask.options.map((o) => {
+            const extra = {
+              onClick: () => choose(o.id), pressed: picks.includes(o.id),
+              under: <>{o.note && <span className="price">{o.note}</span>}{many && picks.includes(o.id) && <span className="order">{picks.indexOf(o.id) + 1}</span>}</>,
+            };
+            return o.cls ? <ClassCard key={o.id} id={o.cls} {...extra} /> : <AbilityCard key={o.id} id={o.ability!} {...extra} />;
+          })}
+        </div>
+        <div className="actRow">
+          {many && <button type="button" className="btnEpic" disabled={picks.length < ask.min || picks.length > ask.max} onClick={() => send({ pick: picks })}>Confirm</button>}
+          {ask.min === 0 && <button type="button" className="btnGhost" onClick={() => send({ pick: [] })}>No</button>}
+          <button type="button" className="btnGhost" onClick={onAside}>Look at the table</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Starter({ view }: { view: View }) {
+  const { g } = view;
+  if (!g.starterRolls.some(Boolean)) return null;
+  return (
+    <>
+      <h3>Roll for starting player</h3>
+      <div className="diceRow">{g.players.map((p) => <div key={p.seat} className="slot"><DieFace die={{ v: g.starterRolls[p.seat] || 1, held: !g.starterRolls[p.seat], hit: false }} index={p.seat} throws={g.log.length} selected={false} hit={false} /><small>{p.name}</small></div>)}</div>
+    </>
+  );
+}
+
+function Draft({ view, at, send }: { view: View; at: number; send: Send }) {
+  const { g, ask, you } = view;
+  const order = [0, 1, 2, 3, 4, 5].map((i) => (g.starter + i) % 6);
+  return (
+    <section className="choice">
+      <h2 className="sectionTitle"><span>{ask ? "Choose one pile" : "Drafting"}</span></h2>
+      <p className="lead" style={{ marginBottom: 14 }}>{ask ? <>1 class and 1 ability card. The class sets your starting health. <Clock left={view.left} at={at} /></> : `${g.players[g.turn].name} is choosing…`}</p>
+      <div className="draftSeats">{order.map((s) => <span key={s} className={`chip team${s % 2}${s === g.turn ? " now" : ""}`}><i className="pip" aria-hidden="true" />{g.players[s].name}{s === you ? " (you)" : ""}</span>)}</div>
+      <div className="piles7">
+        {g.piles.map((p, i) => {
+          const body = <><ClassCard id={p.cls} /><AbilityCard id={p.ability.id} copy={p.ability.copy} />{p.taken !== null && <span className="price">{g.players[p.taken].name}</span>}</>;
+          const open = p.taken === null && ask?.options.some((o) => o.id === String(i));
+          return open ? <button key={i} type="button" className="draftPile" aria-label={`${CLASSES[p.cls].name} and ${ABILITIES[p.ability.id].name}`} onClick={() => send({ pick: [String(i)] })}>{body}</button>
+            : <div key={i} className={`draftPile${p.taken !== null ? " taken" : ""}`}>{body}</div>;
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Result({ view, net }: { view: View; net: Net }) {
+  const { g, you } = view;
+  const won = g.winner === g.players[you].team;
+  return (
+    <>
+      <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>
+      <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}</p>
+      {net.state.host ? <button type="button" className="btnEpic" onClick={net.again}>Play again<small>Same table</small></button> : <p className="trayNote">The host can start another game.</p>}
+    </>
+  );
+}

@@ -1,0 +1,65 @@
+# Rulings
+
+The readings this game uses where the rules README and the cards leave room. Unless listed as decided, each is a proposal, open for discussion.
+
+## Which version of a card
+
+The card texts come from the CSV files of the prototype, which its handoff calls the source of truth. The printed cards differ in:
+
+| Card | Used here (CSV) | Printed |
+|---|---|---|
+| Druid | 1's count 2 | 1's count 3 |
+| Treasure map | 1 of 4 | 1 of 5 |
+| Symbiosis | share 1 class each | share all |
+| Dagger | works at any attack-score | |
+| Revive | 1 health, then heal 5 | |
+| Death knight | "after" | "when" |
+
+Where the prototype's code and the rules README differ, the README wins.
+
+## Decided
+
+- **Spillover onto the winners stays.** When the last enemy dies, what is left of the damage hits yourself and then your allies, as
+  the rules say. A big final blow can kill the winning team too, which makes the game a draw (12% of bot games).
+
+## Open for discussion
+
+1. **Monster.** Its damage hits everybody it names, including allies, and even its owner if the owner also holds a shared class.
+   *Suggestion: enemies only, or never its owner.*
+2. **Hand-limit 3.** It comes from the prototype; the README has no number.
+3. **Zombie** saves a player from death once per turn, as the card says. The prototype did it once per round.
+
+## Damage
+
+- Spillover has no attacker. So "when you deal damage" classes such as Rogue do not add to it, but Demon doubles it for whoever
+  takes it, also on Demon's own team.
+- All damage can spill over, also damage that does not come from a damage roll.
+- If your main target dies, the next living enemy clockwise *from the dead target* takes over.
+- Effects at the same moment: the player with the most recent turn first, then classes from left to right. You may reorder your
+  classes on your own turn.
+- Imp's extra-damage makes the self-inflicted damage of any player 1 higher, instead of being a separate hit.
+- Shield, Warrior, Beast-Master and Demon hunter are only offered to the team of the player who takes the damage.
+- Supercharged works on your own damage roll. Bless, Curse and Critical hit are offered at the end of a damage roll.
+
+## Dice
+
+- Luck and Assist only change dice that are not set aside yet.
+- Druid's 1's in a combination count as +1.
+- Shaman draws for each die. Cook flips one rolled die per throw.
+- Witch's self-inflicted damage also counts 5's in damage rolls.
+- Medusa at 37 or higher: every enemy takes 5 for each of your own inactive classes, and your turn ends.
+
+## Classes and cards
+
+- "When gained" effects of a class from the draft (Mage, Halfling, Psychic, Druid) wait for round 1, when classes are enabled.
+- Moving a class (swap, give, steal, Joker) is not gaining it.
+- Shared classes cannot be discarded, swapped or counted as your own.
+- Whoever is over a hand- or class-limit discards at the end of their turn. A limit never blocks drawing.
+- Mystic reacts to cards that are discarded, not to cards that are played.
+- Sergeant's team may play a card as if any living player had played it. The one who really played it still makes the choices.
+- An untargetable player cannot be chosen by anyone else while another valid target exists.
+
+## Timing
+
+"Any time" needs a pause at a table without voices. The game stops at every moment somebody could respond to, and everybody who
+can may play a card, use an Active or pass. Every other card can be played at any time, as soon as nothing is half resolved.

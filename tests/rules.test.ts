@@ -1,0 +1,201 @@
+import { describe, expect, test } from "vitest";
+import { internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus } from "@/game/engine";
+import type { Answer, Ask, Game, Gen } from "@/game/types";
+import { NAMES } from "./sim";
+
+/** Seats 0, 2, 4 against 1, 3, 5; everyone 30 health. `classes` maps a seat to its classes, `hands` to its ability cards. */
+function table(classes: Record<number, string[]> = {}, hands: Record<number, string[]> = {}): Game {
+  const g = newGame(1, NAMES);
+  g.phase = "play"; g.round = 1; g.classesOn = true;
+  for (const p of g.players) {
+    p.hp = p.max = 30;
+    p.classes = (classes[p.seat] ?? []).map((id) => {
+      g.classDeck = g.classDeck.filter((c) => c !== id);
+      return { uid: ++g.uid, id, owner: p.seat, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0 };
+    });
+    p.hand = (hands[p.seat] ?? []).map((id) => g.abilityDeck.splice(g.abilityDeck.findIndex((c) => c.id === id), 1)[0]);
+  }
+  return g;
+}
+type Script = (ask: Ask, g: Game) => Partial<Answer> | null | undefined;
+/** Runs one piece of the rules. Without a scripted answer everybody passes, says no or picks the first option. */
+function go(g: Game, gen: Gen<unknown>, script: Script = () => null): string[] {
+  const seen: string[] = [];
+  let r = gen.next();
+  for (let i = 0; !r.done; i++) {
+    if (i > 5000) throw new Error("endless");
+    if (r.value.t === "beat") { r = gen.next(null); continue; }
+    const a = r.value.ask, seat = a.seats[0];
+    seen.push(a.title);
+    const say = script(a, g);
+    const idle: Partial<Answer> = a.kind === "window" ? { pass: true } : a.kind === "pick" ? { pick: a.options.some((o) => o.id === "no") ? ["no"] : a.options.slice(0, a.min).map((o) => o.id) }
+      : { act: a.acts[0].id, dice: g.roll?.dice.flatMap((d, k) => (d.held ? [] : [k])).slice(0, a.acts[0].id === "set" ? 6 : 0) };
+    r = gen.next({ seat, ...(say ?? idle) } as Answer);
+  }
+  return seen;
+}
+const hp = (g: Game) => g.players.map((p) => p.hp);
+const dice = (g: Game, ...d: number[]) => { g.force = d; };
+const top = (g: Game) => g.log.map((l) => l.text).join("\n");
+const playIt = (id: string): Script => (a) => { const p = a.plays.find((x) => x.id === id); return p ? { seat: p.seat, play: { uid: p.uid } } : null; };
+
+describe("attack and damage roll", () => {
+  test("below 30: self-inflicted damage equal to 30 − attack-score", () => {
+    const g = table(); dice(g, 5, 5, 5, 4, 3, 3); go(g, I.attack(g, 0));
+    expect(hp(g)[0]).toBe(25);
+  });
+  test("exactly 30 draws 1 ability card", () => {
+    const g = table(); dice(g, 5, 5, 5, 5, 5, 5); go(g, I.attack(g, 0));
+    expect(g.players[0].hand).toHaveLength(1); expect(hp(g)).toEqual([30, 30, 30, 30, 30, 30]);
+  });
+  test("above 30: matching dice count their target number, until none appears", () => {
+    const g = table(); dice(g, 6, 6, 6, 6, 5, 4, /* 33 */ 3, 3, 1, 1, 2, 4, 3, 5, 5, 6, 1, 1, 2); go(g, I.attack(g, 0));
+    expect(hp(g)[1]).toBe(30 - 9);
+  });
+  test("Overcharge: 6's count as the target number", () => {
+    const g = table(); dice(g, 6, 1, 1, 2, 2, 3, 1, 1, 2, 2, 3); go(g, I.damage(g, 0, 8));
+    expect(hp(g)[1]).toBe(22);
+  });
+  test("Rollover: six fresh dice on the same total, and Elf grows", () => {
+    const g = table({ 3: ["elf"] }); dice(g, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3); go(g, I.damage(g, 0, 1));
+    expect(hp(g)[1]).toBe(23); expect(g.players[3].classes[0].perm).toBe(2);
+  });
+  test("the extra die rules of Sergeant and Joker", () => {
+    const g = table({ 1: ["joker"], 3: ["sergeant"] });
+    expect([6, 5, 4, 3, 2, 1].map((n) => minSetAside(g, 0, n))).toEqual([2, 2, 2, 2, 2, 1]);
+    expect(minSetAside(g, 4, 3)).toBe(1); // Ed attacks Flo, not the Joker
+  });
+});
+
+describe("targets and spillover", () => {
+  test("next living enemy clockwise; a main target is taken up again when revived", () => {
+    const g = table(); expect(mainTarget(g, 0)).toBe(1);
+    g.players[0].target = 3; g.players[3].hp = 0; expect(mainTarget(g, 0)).toBe(5);
+    g.players[3].hp = 1; expect(mainTarget(g, 0)).toBe(3);
+  });
+  test("untargetable only while other valid targets exist", () => {
+    const g = table(); g.players[1].untargetable = true; expect(mainTarget(g, 0)).toBe(3);
+    g.players[3].hp = g.players[5].hp = 0; expect(mainTarget(g, 0)).toBe(1);
+  });
+  test("spillover has no attacker: Rogue only counts once, Demon doubles it", () => {
+    const g = table({ 0: ["rogue"], 2: ["demon"] }); g.players[1].hp = 5;
+    go(g, I.deal(g, 0, 1, 7, ""), (a) => (a.auto === "rogue" ? { pick: ["yes"] } : null));
+    expect(hp(g)[1]).toBe(0); expect(hp(g)[3]).toBe(20);
+  });
+  test("without enemies left it hits yourself or the next ally clockwise", () => {
+    const g = table(); g.players[1].hp = 2; g.players[3].hp = g.players[5].hp = 0;
+    go(g, I.deal(g, 0, 1, 6, "")); expect(hp(g)[2]).toBe(26);
+  });
+});
+
+describe("classes", () => {
+  test("Mage, Barbarian and Pirate add extra-damage, Shield-Master cuts it", () => {
+    let g = table({ 0: ["mage"] }); go(g, I.deal(g, 0, 1, 9, "")); expect(hp(g)[1]).toBe(17);
+    g = table({ 2: ["barbarian"] }); go(g, I.deal(g, 0, 1, 9, "")); expect(hp(g)[1]).toBe(18);
+    g = table({ 0: ["pirate"] }); go(g, I.deal(g, 0, 1, 5, "")); expect(hp(g)[1]).toBe(20);
+    g = table({ 0: ["pirate"], 1: ["shield-master"] }); go(g, I.deal(g, 0, 1, 5, "")); expect(hp(g)[1]).toBe(22);
+  });
+  test("Ghost ignores less than 6; General draws when damage is reduced", () => {
+    const g = table({ 1: ["ghost"], 4: ["general"] }); go(g, I.deal(g, 0, 1, 5, "")); expect(hp(g)[1]).toBe(30); expect(g.players[4].hand).toHaveLength(1);
+    go(g, I.deal(g, 0, 1, 6, "")); expect(hp(g)[1]).toBe(24);
+  });
+  test("Zombie passes on the whole hit, once per turn", () => {
+    const g = table({ 1: ["zombie"] }); g.players[1].hp = 4; go(g, I.deal(g, 0, 1, 10, "")); expect(hp(g).slice(0, 4)).toEqual([30, 4, 30, 20]);
+    go(g, I.deal(g, 0, 1, 10, "")); expect(hp(g)[1]).toBe(0); expect(hp(g)[3]).toBe(14);
+  });
+  test("Orc discards itself against lethal damage", () => {
+    const g = table({ 1: ["orc"] }); g.players[1].hp = 9; go(g, I.deal(g, 0, 1, 20, "")); expect(hp(g)[1]).toBe(4); expect(g.classDiscard[0]).toBe("orc");
+  });
+  test("Imp adds 1 to self-inflicted damage, Necromancer draws for an ally", () => {
+    const g = table({ 0: ["imp"], 2: ["necromancer"] }); go(g, I.selfDamage(g, 0, 3, "x"));
+    expect(hp(g)[0]).toBe(26); expect(g.players[0].classes[0].perm).toBe(1); expect(g.players[2].hand).toHaveLength(1);
+  });
+  test("attack-score bonuses add up", () => {
+    const g = table({ 0: ["devil", "berserker"], 1: ["emo"], 2: ["general"] }); g.players[0].hp = 19; g.players[5].hp = 0;
+    expect(scoreBonus(g, 0).reduce((n, b) => n + b.n, 0)).toBe(2 + 2 - 1 + 1);
+  });
+  test("Medusa sets aside dice which add up, Ranger a staircase", () => {
+    let g = table({ 0: ["medusa"] }); dice(g, 1, 3, 5, 5, 6, 6, 1, 1, 1, 1);
+    go(g, I.damage(g, 0, 4), (a, x) => (a.acts.some((c) => c.id === "medusa") && x.roll!.dice[1].v === 3 && !x.roll!.dice[1].held ? { act: "medusa", dice: [0, 1] } : null));
+    expect(hp(g)[1]).toBe(26);
+    g = table({ 0: ["ranger"] }); dice(g, 1, 2, 3, 4, 6, 6, 1, 1);
+    go(g, I.damage(g, 0, 5), (a, x) => (a.acts.some((c) => c.id === "ranger") && x.roll!.throws === 1 ? { act: "ranger", dice: [0, 1, 2, 3] } : null));
+    expect(hp(g)[1]).toBe(20);
+  });
+  test("Medusa at 37 or more deactivates all enemy classes and ends the turn", () => {
+    const g = table({ 0: ["medusa", "devil"], 1: ["ghost", "rogue"], 3: ["tinker"] }); g.players[0].max = 40; g.players[0].hp = 30; dice(g, 6, 6, 6, 6, 6, 6);
+    go(g, I.attack(g, 0)); expect(hp(g)).toEqual([30, 20, 30, 25, 30, 30]); expect(g.players[1].classes.every((c) => c.inactive)).toBe(true);
+    g.turn = 1; go(g, I.turnStart(g, 1), (a) => ({ pick: [a.options[1].id] })); expect(g.players[1].classes.map((c) => c.inactive)).toEqual([true, false]);
+  });
+  test("Monk also matches 1's, Druid counts them 2 times", () => {
+    const g = table({ 0: ["monk"], 2: ["druid"] }); dice(g, 1, 4, 2, 2, 3, 3, 2, 2, 3, 3); go(g, I.damage(g, 0, 4)); expect(hp(g)[1]).toBe(18);
+  });
+  test("Joker swaps with the attacker; Death knight strikes back", () => {
+    let g = table({ 0: ["rogue"], 1: ["joker"] }); go(g, I.deal(g, 0, 1, 4, "")); expect(g.players[1].classes[0].id).toBe("rogue"); expect(g.players[0].classes[0].id).toBe("joker");
+    g = table({ 1: ["death-knight"] }); go(g, I.deal(g, 0, 1, 10, ""), (a) => (a.title.startsWith("Death") ? { pick: ["0"] } : null)); expect(hp(g)[0]).toBe(27);
+  });
+  test("Angel can be revived even when alive; Paladin and Priest notice", () => {
+    const g = table({ 0: ["angel"], 1: ["paladin"], 2: ["priest"] }); g.players[0].hp = 15; go(g, I.revive(g, 0, "x"));
+    expect(hp(g)[0]).toBe(25); expect(g.players[1].classes[0]).toMatchObject({ perm: 1, permHeal: 1 }); expect(g.players[2].hand).toHaveLength(1);
+  });
+  test("Thief steals instead of drawing", () => {
+    const g = table({ 0: ["thief"] }, { 1: ["shield"] }); go(g, I.draw(g, 0), () => ({ pick: ["1"] })); expect(g.players[0].hand[0].id).toBe("shield"); expect(g.players[1].hand).toHaveLength(0);
+  });
+  test("Goblin: others discard down to 2 classes; Berserker: hand-limit 1", () => {
+    const g = table({ 1: ["goblin"], 0: ["rogue", "mage", "berserker"] }, { 0: ["shield", "bless"] }); go(g, I.turnEnd(g, 0));
+    expect(g.players[0].hand).toHaveLength(1); expect(g.players[0].classes).toHaveLength(2);
+  });
+  test("Druid's shared class goes when Druid is discarded, Enchanter's at the next turn", () => {
+    const g = table({ 1: ["mage"], 2: ["enchanter", "ghost"] }, { 1: ["demote"] });
+    g.classDeck = ["druid", ...g.classDeck.filter((c) => c !== "druid")];
+    go(g, I.gainClass(g, 0, g.classDeck.shift()!), (a) => ({ pick: [a.options[0].id] }));
+    expect(g.players[0].classes.map((c) => [c.id, !!c.shared])).toEqual([["druid", false], ["mage", true]]);
+    g.turn = 2; go(g, I.turnEnd(g, 2), (a) => (a.title.startsWith("Enchanter") ? { pick: [a.options[0].id] } : null)); expect(g.players[4].classes[0]).toMatchObject({ id: "ghost", shared: { until: "turn", by: 2 } });
+    go(g, I.turnStart(g, 2)); expect(g.players[4].classes).toHaveLength(0);
+    g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 1, play: { uid: g.players[1].hand[0].uid } }, true), (a) => ({ pick: [a.options.find((o) => o.seat === 0 || o.cls === "druid")!.id] }));
+    expect(g.players[0].classes).toHaveLength(0);
+  });
+});
+
+describe("ability cards", () => {
+  test("Shield reduces damage by 5, also for a teammate, and not twice through a nested hit", () => {
+    const g = table({ 5: ["hunter"] }, { 3: ["shield"] });
+    go(g, I.deal(g, 0, 1, 12, ""), (a, x) => playIt("shield")(a, x) ?? (a.title.startsWith("Hunter") ? { pick: ["0"] } : null)); expect(hp(g)[1]).toBe(23); expect(hp(g)[0]).toBe(27);
+  });
+  test("Bless, Curse and Critical hit change a damage roll", () => {
+    for (const [id, left] of [["bless", 30 - 14], ["curse", 30 - 6], ["critical-hit", 30 - 20]] as const) {
+      const g = table({}, { 2: [id] }); dice(g, 5, 5, 1, 1, 2, 2, 1, 1, 2, 2); go(g, I.damage(g, 0, 5), playIt(id)); expect(hp(g)[1]).toBe(left);
+    }
+  });
+  test("Dagger turns 29 into 32", () => {
+    const g = table({}, { 2: ["dagger"] }); dice(g, 5, 5, 5, 5, 5, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); go(g, I.attack(g, 0), playIt("dagger")); expect(hp(g)[1]).toBe(28);
+  });
+  test("Luck and Assist work on somebody else's throw", () => {
+    let g = table({}, { 1: ["luck"] }); dice(g, 6, 6, 1, 1, 2, 2, 1, 1, 3, 3, 3, 3, 3); go(g, I.damage(g, 0, 6), (a, x) => playIt("luck")(a, x) ?? (a.title.startsWith("Luck") ? { pick: ["0", "1"] } : null)); expect(hp(g)[1]).toBe(30);
+    g = table({}, { 2: ["assist"] }); dice(g, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3); go(g, I.damage(g, 0, 6), playIt("assist")); expect(hp(g)[1]).toBe(24);
+  });
+  test("any-time cards interrupt another player's roll; timed ones do not", () => {
+    const g = table({ 1: ["mage"] }, { 3: ["level-up"], 5: ["shield"] }); g.moment = { k: "free" };
+    expect(playable(g, 3, true)).toHaveLength(1); expect(playable(g, 3, false)).toHaveLength(0); expect(playable(g, 5, true)).toHaveLength(0);
+    dice(g, 5, 5, 5, 5, 5, 5); go(g, I.attack(g, 0), playIt("level-up")); expect(g.players[3].classes).toHaveLength(1);
+  });
+  test("Sergeant: play it as if another player played it", () => {
+    const g = table({ 2: ["sergeant"] }, { 0: ["triple-class"] }); g.moment = { k: "free" }; const c = playable(g, 0, true)[0]; expect(c.as).toEqual([0, 1, 2, 3, 4, 5]);
+    go(g, I.playCard(g, { seat: 0, play: { uid: c.uid, as: 4 } }, true)); expect(g.players[4].classes.length).toBe(3); expect(g.players[0].classes).toHaveLength(0);
+  });
+  test("Scope: the opposite team aims at the target", () => {
+    const g = table({}, { 0: ["scope"] }); g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), () => ({ pick: ["5"] }));
+    expect(g.players.map((p) => p.target)).toEqual([5, null, 5, null, 5, null]);
+  });
+  test("Revive: 1 health, then heals 5", () => {
+    const g = table({}, { 0: ["revive"] }); g.players[2].hp = 0; g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(hp(g)[2]).toBe(6);
+  });
+  test("Symbiosis shares both ways until you play another ability card", () => {
+    const g = table({ 0: ["mage"], 2: ["ghost"] }, { 0: ["symbiosis", "level-up"] }); g.moment = { k: "free" };
+    go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(g.players[0].classes.map((c) => c.id)).toEqual(["mage", "ghost"]); expect(g.players[2].classes.map((c) => c.id)).toEqual(["ghost", "mage"]);
+    go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(g.players[2].classes).toHaveLength(1);
+  });
+  test("round 0: classes are disabled and nobody attacks", () => {
+    const g = table({ 0: ["tinker"] }); g.round = 0; g.classesOn = false; go(g, I.turn(g, 0)); expect(g.players[0].hand).toHaveLength(0); expect(g.roll).toBeNull(); expect(top(g)).not.toContain("attack-score");
+  });
+});

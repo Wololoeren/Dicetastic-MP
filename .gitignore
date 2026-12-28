@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+.DS_Store
+__pycache__/
+.env*.local
+
+# TortoiseGit's folder icon badge
+Desktop.ini
+git.ico

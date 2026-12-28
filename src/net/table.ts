@@ -1,0 +1,198 @@
+/** Runs one game on the host: clocks, bots, hidden information and saving. Knows nothing about the network. */
+import { newGame, play } from "@/game/engine";
+import type { AbilityInst, Answer, AskData, Game, Gen, Play, Player, Step } from "@/game/types";
+
+export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[] }
+/** Seconds to respond to an event, and to take a decision of your own. 0 is no limit. */
+export interface Options { react: number; think: number }
+export const DEFAULT_OPTIONS: Options = { react: 10, think: 90 };
+export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][] }
+/** Raise it when a change to the rules would make an old save play out differently. */
+export const SAVE_VERSION = 1;
+
+/** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
+export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
+const BOTS = ["Brom", "Sable", "Wick", "Thistle", "Oona", "Garrick"];
+
+export type PlayerView = Omit<Player, "hand"> & { hand: AbilityInst[] | null; cards: number };
+export type GameView = Omit<Game, "rng" | "force" | "players" | "classDeck" | "abilityDeck" | "usedTurn" | "usedRound"> & { players: PlayerView[]; classLeft: number; abilityLeft: number };
+export interface View {
+  you: number;
+  g: GameView;
+  ask: AskData | null;
+  /** Ability cards of yours that can be played this moment, also while somebody else decides. */
+  plays: Play[];
+  /** Who is deciding. Empty while others may respond, because naming them would tell what they hold. */
+  waiting: number[];
+  responding: boolean;
+  /** Milliseconds left on the clock when this was sent. */
+  left: number | null;
+  auto: string[];
+  seats: Pick<Seat, "name" | "kind" | "online">[];
+}
+
+export class Table {
+  g: Game | null = null;
+  code: string;
+  seats: Seat[];
+  options: Options;
+  private seed = 0;
+  private log: [number, Answer][] = [];
+  private it: Gen | null = null;
+  private step: Step | null = null;
+  private count = 0;
+  private queue: Answer[] = [];
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private clock: { group: number; ends: number } | null = null;
+
+  constructor(code: string, private changed: () => void, save?: Save) {
+    this.code = code;
+    this.seats = save?.seats ?? Array.from({ length: 6 }, () => ({ name: "", kind: "open", online: false, auto: [...AUTO_DEFAULT] }));
+    this.options = save?.options ?? { ...DEFAULT_OPTIONS };
+    if (save) {
+      this.seats.forEach((s) => (s.online = false));
+      this.seed = save.seed;
+      this.log = save.log;
+    }
+  }
+
+  get started() { return !!this.g; }
+  get over() { return this.g?.phase === "over"; }
+  save(): Save { return { v: SAVE_VERSION, code: this.code, seed: this.seed, seats: this.seats, options: this.options, log: this.log }; }
+
+  start(seed: number) {
+    this.seats.forEach((s, i) => { if (s.kind === "open") Object.assign(s, { kind: "bot", name: BOTS[i], online: true, auto: [...AUTO_DEFAULT] }); });
+    this.seed = seed;
+    this.log = [];
+    this.begin();
+    this.next(null);
+  }
+  /** Plays the saved answers again; the same seed and answers give the same game. */
+  resume() {
+    this.begin();
+    const saved = new Map(this.log);
+    let r = this.it!.next();
+    this.count = 0;
+    for (; !r.done; this.count++) {
+      const known = saved.get(this.count);
+      if (!known && r.value.t === "ask") break;
+      r = this.it!.next(known ?? null);
+    }
+    this.step = r.done ? null : r.value;
+    this.wait();
+    this.changed();
+  }
+  private begin() {
+    this.g = newGame(this.seed, this.seats.map((s) => s.name));
+    this.it = play(this.g);
+    this.count = -1;
+    this.step = null;
+    this.queue = [];
+  }
+
+  private next(reply: Answer | null) {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+    for (;;) {
+      if (reply) this.log.push([this.count, reply]);
+      const r = this.it!.next(reply);
+      this.count++;
+      this.step = r.done ? null : r.value;
+      if (!this.step || this.step.t === "ask" || this.step.ms > 0) break;
+      reply = this.step.safe ? this.queue.shift() ?? null : null;
+    }
+    this.wait();
+    this.changed();
+  }
+  private later(ms: number, f: () => void) { this.timers.push(setTimeout(f, ms)); }
+
+  private byBot(seat: number) { const s = this.seats[seat]; return s.kind === "bot" || !s.online; }
+  private wait() {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+    const s = this.step;
+    if (!s) { this.clock = null; return; }
+    if (s.t === "beat") {
+      this.later(s.ms, () => this.next(s.safe ? this.queue.shift() ?? null : null));
+      return;
+    }
+    const ask = s.ask;
+    if (ask.safe && this.queue.length) { const q = this.queue.shift()!; this.later(0, () => this.next(q)); return; }
+    for (const seat of ask.seats) {
+      if (ask.auto && this.seats[seat].auto.includes(ask.auto)) { this.later(0, () => this.next({ seat, pick: ["yes"] })); return; }
+    }
+    const limit = (ask.kind === "window" ? this.options.react : this.options.think) * 1000;
+    if (this.clock?.group !== ask.group) this.clock = limit && ask.seats.some((x) => !this.byBot(x)) ? { group: ask.group, ends: Date.now() + limit } : null;
+    for (const seat of ask.seats) {
+      if (this.byBot(seat)) this.later(ask.kind === "window" ? 500 : 1100, () => this.next(ask.bot(seat)));
+      // Out of time: pass on a response, let the bot take any other decision.
+      else if (this.clock) this.later(Math.max(0, this.clock.ends - Date.now()) + 400, () => this.next(ask.kind === "window" ? { seat, pass: true } : ask.bot(seat)));
+    }
+  }
+
+  answer(seat: number, group: number, a: Answer) {
+    const s = this.step;
+    if (s?.t !== "ask" || s.ask.group !== group || !s.ask.seats.includes(seat)) return;
+    this.next({ ...clean(a), seat });
+  }
+  /** An ability card, or a new order of classes, while somebody else decides or something is being shown. */
+  interrupt(seat: number, a: Answer) {
+    const c = { ...clean(a), seat };
+    if (!this.step || (!c.play && !c.order)) return;
+    if (this.step.t === "ask" && this.step.ask.safe) this.next(c);
+    else if (this.queue.length < 6 && !this.queue.some((q) => q.seat === seat)) this.queue.push(c);
+  }
+  setAuto(seat: number, cls: string, on: boolean) {
+    if (!AUTO_DEFAULT.includes(cls)) return;
+    const s = this.seats[seat];
+    s.auto = s.auto.filter((c) => c !== cls).concat(on ? [cls] : []);
+    this.refresh();
+  }
+  /** Somebody came, went or changed: whoever decides now may be a bot, or no longer. */
+  refresh() {
+    if (this.g) this.seats.forEach((s, i) => (this.g!.players[i].name = s.name));
+    if (this.step?.t === "ask") { this.clock = null; this.wait(); }
+    this.changed();
+  }
+  stop() { this.timers.forEach(clearTimeout); this.timers = []; this.it = null; this.step = null; }
+
+  view(you: number): View {
+    const { players, classDeck, abilityDeck, log, ...rest } = this.g!;
+    const g = { ...rest } as Partial<Game>;
+    delete g.rng; delete g.force; delete g.usedTurn; delete g.usedRound;
+    const ask = this.step?.t === "ask" ? this.step.ask : null;
+    const mine = !!ask?.seats.includes(you);
+    const plays = ask?.plays.filter((p) => p.seat === you) ?? [];
+    return {
+      you,
+      g: {
+        ...(g as GameView),
+        // Until everyone has passed, the reveal of who holds what stays with its owner.
+        players: players.map((p) => ({ ...p, hand: p.seat === you ? p.hand : null, cards: p.hand.length })),
+        classLeft: classDeck.length, abilityLeft: abilityDeck.length,
+        log: log.filter((l) => l.only === undefined || l.only === you).slice(-120),
+      },
+      ask: ask && mine ? { id: ask.id, group: ask.group, seats: [you], kind: ask.kind, title: ask.title, text: ask.text, options: ask.options, min: ask.min, max: ask.max, ordered: ask.ordered, acts: ask.acts.filter((a) => a.seat === undefined || a.seat === you), plays, safe: ask.safe, auto: ask.auto } : null,
+      plays,
+      waiting: ask && ask.kind !== "window" ? ask.seats : [],
+      responding: ask?.kind === "window",
+      left: this.clock && ask ? Math.max(0, this.clock.ends - Date.now()) : null,
+      auto: this.seats[you].auto,
+      seats: this.seats.map(({ name, kind, online }) => ({ name, kind, online })),
+    };
+  }
+}
+
+/** Keeps only well-formed parts of what a client sent. The engine then checks whether it is allowed. */
+function clean(a: Answer): Omit<Answer, "seat"> {
+  const ints = (x: unknown) => (Array.isArray(x) && x.length <= 60 && x.every((n) => Number.isInteger(n)) ? (x as number[]) : undefined);
+  const out: Omit<Answer, "seat"> = {};
+  if (!a || typeof a !== "object") return out;
+  if (Array.isArray(a.pick) && a.pick.length <= 60 && a.pick.every((s) => typeof s === "string")) out.pick = a.pick;
+  if (typeof a.act === "string") out.act = a.act;
+  if (ints(a.dice)) out.dice = ints(a.dice);
+  if (ints(a.order)) out.order = ints(a.order);
+  if (a.play && Number.isInteger(a.play.uid)) out.play = { uid: a.play.uid, ...(Number.isInteger(a.play.as) ? { as: a.play.as } : {}) };
+  if (a.pass === true) out.pass = true;
+  return out;
+}

@@ -1,0 +1,44 @@
+import Sheet from "./Sheet";
+
+const WORDS: [string, string][] = [
+  ["Ability card", "Play it at any time unless it says otherwise. After resolving, it goes to the discard pile."],
+  ["Active / Passive", "An Active is optional. A Passive always resolves when triggered."],
+  ["Damage, extra-damage", "Damage comes from a damage roll or a new damage instance. Extra-damage is added on top of it."],
+  ["Self-inflicted damage", "Damage with no attacker."],
+  ["Spillover", "When you deal more damage than the target has health, the rest moves to the next valid target clockwise, as spillover-damage without an attacker. If no enemies remain, it hits yourself or the next ally clockwise."],
+  ["Rollover", "All 6 dice set aside in a damage roll: roll 6 fresh dice and add to the same damage."],
+  ["Overcharge", "With a target number above 6 you still roll for 6's. Each 6 counts as your target number."],
+  ["Target", "Your main target is the next living enemy clockwise, unless an effect says otherwise. If it dies, the next living enemy clockwise from it takes over; if it is revived, it is your target again."],
+  ["Untargetable", "Cannot be chosen while other valid targets exist."],
+  ["Dead, revive", "At 0 health a player is dead: no attacks, no cards, no damage, no healing. Revive returns them with 1 health, and their classes work again."],
+  ["Heal, overheal", "You cannot heal above your starting health. The part that is wasted is overheal."],
+  ["Inactive", "The class card is upside down and does nothing. You may reactivate one at the start of your turn."],
+  ["Share", "You gain the effects of a shared class as if you owned it. It cannot be discarded, removed or transferred."],
+  ["Permanent", "Stays until the class is discarded."],
+  ["Choose X of Y", "Draw Y cards, keep X, discard the rest."],
+  ["Flip", "Turn a die upside down: 1 and 6, 2 and 5, 3 and 4. A flipped die does not count as rolled."],
+  ["Steal", "Take a random card from another player."],
+  ["Limits", "The hand-limit is 3. Whoever is over a hand- or class-limit discards down to it at the end of their turn."],
+];
+
+export default function Rules({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet title="Rules" onClose={onClose}>
+      <div className="rules">
+        <p>Two teams of 3 sit around the table in alternating order. A team wins when every enemy is dead. If everybody is dead, it is a draw.</p>
+        <h3>Before the first round</h3>
+        <p>The highest roll chooses a starting player. Clockwise, everyone chooses one of 7 piles with 1 class card and 1 ability card. Your first class sets your starting health.</p>
+        <p>In round 0 all classes are disabled, and you may only play ability cards.</p>
+        <h3>Attack roll</h3>
+        <p>Roll 6 dice. After each throw, set aside at least 1 die and throw the rest again, until all are set aside. Their sum is your attack-score.</p>
+        <p><b>Below 30:</b> take the difference as self-inflicted damage. <b>Exactly 30:</b> draw 1 ability card. <b>Above 30:</b> make a damage roll. Your target number is your attack-score − 30.</p>
+        <h3>Damage roll</h3>
+        <p>Roll 6 dice and set aside every die that matches your target number. Throw the rest again until no more target numbers appear. The sum of the set-aside dice is the damage to your target.</p>
+        <h3>At this table</h3>
+        <p>When something happens that you could respond to, the game waits for you: play a card, use an Active or pass. First played, first executed. Bots take empty seats, and the seats of players who lose their connection until they are back.</p>
+        <h3>Glossary</h3>
+        <dl>{WORDS.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      </div>
+    </Sheet>
+  );
+}

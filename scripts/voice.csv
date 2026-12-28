@@ -1,0 +1,8 @@
+voice,text,file,seed
+dorian_archer,Your turn.,your-turn.wav,11
+dorian_archer,Rollover!,rollover.wav,12
+dorian_archer,Overcharge!,overcharge.wav,13
+dorian_archer,"Classes enabled. Let the fight begin!",fight.wav,14
+dorian_archer,Victory!,victory.wav,15
+dorian_archer,Defeat.,defeat.wav,16
+dorian_archer,A draw. Nobody is left standing.,draw.wav,17

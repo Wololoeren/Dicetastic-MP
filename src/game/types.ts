@@ -1,0 +1,133 @@
+/** Everything in Game is plain data; the running rules live in the generator in engine.ts. */
+export interface ClassInst {
+  uid: number;
+  id: string;
+  owner: number;
+  /** Turned upside down. One may be reactivated at the start of its owner's turn. */
+  inactive: boolean;
+  /** "This class gains a permanent +X to attack-score." */
+  perm: number;
+  /** Paladin's permanent +X to Healing. */
+  permHeal: number;
+  /** Wizard: saved for the next attack. */
+  bank: number;
+  /** Witch: 5's set aside in this attack roll. */
+  fives: number;
+  /** Gained while all classes were disabled: its "when gained" waits for round 1. */
+  pending?: boolean;
+  /** A shared class, and what ends the sharing. */
+  shared?: { until: "discard" | "turn" | "card"; by: number };
+}
+export interface AbilityInst { uid: number; id: string; copy: number }
+export interface Player {
+  seat: number;
+  team: number;
+  name: string;
+  hp: number;
+  max: number;
+  classes: ClassInst[];
+  hand: AbilityInst[];
+  /** Ability cards a Mystic put in front of this player. */
+  front: AbilityInst[];
+  /** Main target picked by an effect; null means the next enemy clockwise. */
+  target: number | null;
+  untargetable: boolean;
+}
+export interface Die { v: number; held: boolean; hit: boolean }
+export interface Roll {
+  kind: "attack" | "damage";
+  seat: number;
+  dice: Die[];
+  throws: number;
+  /** Attack: sum of set-aside dice. Damage: worth of set-aside dice. */
+  sum: number;
+  /** Final attack-score, once every die is set aside. */
+  score?: number;
+  tn: number;
+  /** Dice set aside in the whole damage roll. */
+  count: number;
+  perDie: number;
+  times: number;
+  rollovers: number;
+  total?: number;
+  warlock: boolean;
+  cook: boolean;
+}
+export interface Hit { from: number | null; to: number; amount: number; base: number; extra: number; spill: boolean }
+export type Moment =
+  | { k: "none" }
+  | { k: "free" }
+  | { k: "throw"; kind: "attack" | "damage"; seat: number }
+  | { k: "start"; seat: number }
+  | { k: "score"; seat: number }
+  | { k: "rolled"; seat: number }
+  | { k: "hit" }
+  | { k: "end"; seat: number };
+export interface Fx { n: number; seat: number; kind: "hurt" | "heal" | "block" | "info"; text: string }
+export interface LogLine { n: number; text: string; turn?: boolean; only?: number }
+export interface Shown { n: number; seat: number; ability: string; copy: number; as?: number }
+export interface Pile { cls: string; ability: AbilityInst; taken: number | null }
+export interface Game {
+  rng: number;
+  force?: number[];
+  uid: number;
+  n: number;
+  phase: "setup" | "draft" | "play" | "over";
+  round: number;
+  turn: number;
+  starter: number;
+  classesOn: boolean;
+  players: Player[];
+  classDeck: string[];
+  classDiscard: string[];
+  abilityDeck: AbilityInst[];
+  abilityDiscard: AbilityInst[];
+  piles: Pile[];
+  starterRolls: number[];
+  roll: Roll | null;
+  hit: Hit | null;
+  moment: Moment;
+  usedTurn: string[];
+  usedRound: string[];
+  fx: Fx[];
+  log: LogLine[];
+  shown: Shown | null;
+  /** 0 or 1, or "draw". */
+  winner: number | "draw" | null;
+}
+
+export interface Opt { id: string; label: string; seat?: number; cls?: string; ability?: string; die?: number; note?: string }
+export interface Act { id: string; label: string; min: number; max: number; hint?: string; main?: boolean; seat?: number }
+/** `as` lists who the card may be played as: normally only its holder, with Sergeant also the others. */
+export interface Play { seat: number; uid: number; id: string; as: number[] }
+export interface AskData {
+  id: number;
+  /** Windows that belong to one event share a clock. */
+  group: number;
+  seats: number[];
+  kind: "pick" | "act" | "window";
+  title: string;
+  text?: string;
+  options: Opt[];
+  min: number;
+  max: number;
+  ordered?: boolean;
+  acts: Act[];
+  plays: Play[];
+  /** Nothing is half resolved, so other players may play an ability card now. */
+  safe: boolean;
+  /** The class whose Active this is; its owner may have it answered by itself. */
+  auto?: string;
+}
+export interface Ask extends AskData { bot: (seat: number) => Answer }
+export interface Answer {
+  seat: number;
+  pick?: string[];
+  act?: string;
+  dice?: number[];
+  play?: { uid: number; as?: number };
+  order?: number[];
+  pass?: boolean;
+}
+export type Step = { t: "beat"; ms: number; safe: boolean } | { t: "ask"; ask: Ask };
+export type Gen<T = void> = Generator<Step, T, Answer | null>;
