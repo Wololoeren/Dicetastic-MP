@@ -1,7 +1,14 @@
-// Writes src/game/cards.ts from the original Dicetastic card lists, word for word:
+// Writes src/game/cards.ts from the original Dicetastic card lists, word for word except for CHANGED:
 //   node scripts/make-cards.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 const DATA = new URL("../../Dicetastic/prototype/Data/", import.meta.url);
+
+/** Decided for this game: card, original words, new words. See docs/RULINGS.md. */
+const CHANGED = [["Sergeant", "with 6, 5 or 4 dice", "with 6 dice"]];
+const change = (name, text) => CHANGED.filter(([card]) => card === name).reduce((t, [, from, to]) => {
+  if (!t.includes(from)) throw new Error(`${name} no longer says "${from}"`);
+  return t.replace(from, to);
+}, text);
 
 function csv(text) {
   const rows = [[]];
@@ -26,12 +33,12 @@ const symbol = (s) => (s.includes("yinyang") ? "☯" : s.replace("X", "10").repl
 
 const classes = read("ClassCards.csv").map(([, name, tag, hp, text, sym]) => ({
   id: slug(name), name, tag, hp: Number(hp), symbol: symbol(sym),
-  abilities: [...text.replace(/\s+/g, " ").matchAll(/(Active|Passive): (.*?)(?= (?:Active|Passive): |$)/g)].map((m) => ({ kind: m[1], text: m[2].trim() })),
+  abilities: [...change(name, text.replace(/\s+/g, " ")).matchAll(/(Active|Passive): (.*?)(?= (?:Active|Passive): |$)/g)].map((m) => ({ kind: m[1], text: m[2].trim() })),
 }));
 const abilities = new Map();
 for (const [, name, text, sym, , quote] of read("AbilityCards.csv")) {
   const id = slug(name);
-  if (!abilities.has(id)) abilities.set(id, { id, name, text: text.trim(), copies: [] });
+  if (!abilities.has(id)) abilities.set(id, { id, name, text: change(name, text).trim(), copies: [] });
   abilities.get(id).copies.push({ symbol: symbol(sym), quote: quote.replace(/[“”]/g, "").trim() });
 }
 const list = (items) => items.map((x) => `  ${JSON.stringify(x)},`).join("\n");

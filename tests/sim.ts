@@ -22,6 +22,7 @@ export function assertWhole(g: Game) {
   if (new Set(classes).size !== classes.length) throw new Error("a class card exists twice");
   for (const p of g.players) {
     if (p.hp > p.max || p.hp < 0 || !Number.isInteger(p.hp)) throw new Error(`${p.name} has ${p.hp}/${p.max}`);
+    if (new Set(p.classes.map((c) => c.id)).size !== p.classes.length) throw new Error(`${p.name} has a class twice: ${p.classes.map((c) => c.id + (c.shared ? " (shared)" : "")).join(", ")}`);
     if (p.classes.some((c) => c.owner !== p.seat)) throw new Error("wrong owner");
   }
 }

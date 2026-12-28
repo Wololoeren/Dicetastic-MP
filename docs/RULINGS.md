@@ -22,12 +22,18 @@ Where the prototype's code and the rules README differ, the README wins.
 - **Spillover onto the winners stays.** When the last enemy dies, what is left of the damage hits yourself and then your allies, as
   the rules say. A big final blow can kill the winning team too, which makes the game a draw (12% of bot games).
 
+- **Sergeant only makes enemies set aside an extra die on attack rolls with 6 dice.** The original card says 6, 5 or 4 dice. In 200,000
+  bot games a team which started with that Sergeant won about 70%, far more than with any other class.
+
 ## Open for discussion
 
 1. **Monster.** Its damage hits everybody it names, including allies, and even its owner if the owner also holds a shared class.
    *Suggestion: enemies only, or never its owner.*
 2. **Hand-limit 3.** It comes from the prototype; the README has no number.
 3. **Zombie** saves a player from death once per turn, as the card says. The prototype did it once per round.
+4. **Endless Level up.** When every class is in play and the ability deck runs out, a player can play Level up, draw another one,
+   and go on forever, also with an ally's Hunter dealing 3 damage each time. About 1 in 100,000 bot games gets there. Bots stop after 30
+   cards in one turn; people may go on. *Suggestion: at most 30 cards in one turn for everybody, or Level up needs a class to draw.*
 
 ## Damage
 
@@ -53,7 +59,11 @@ Where the prototype's code and the rules README differ, the README wins.
 
 - "When gained" effects of a class from the draft (Mage, Halfling, Psychic, Druid) wait for round 1, when classes are enabled.
 - Moving a class (swap, give, steal, Joker) is not gaining it.
-- Shared classes cannot be discarded, swapped or counted as your own.
+- Shared classes cannot be discarded or swapped, and do not count for a class-limit.
+- Nobody has the same class twice. A player who already has a class, their own or shared, cannot share it again, and gaining the card
+  itself replaces the shared one.
+- Only a player's own classes can be shared. What is shared with you cannot be shared on. This goes for Enchanter, Druid and Symbiosis.
+- What Enchanter shares also ends when that player is dead at the start of their next turn.
 - Whoever is over a hand- or class-limit discards at the end of their turn. A limit never blocks drawing.
 - Mystic reacts to cards that are discarded, not to cards that are played.
 - Sergeant's team may play a card as if any living player had played it. The one who really played it still makes the choices.

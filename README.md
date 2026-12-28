@@ -26,16 +26,26 @@ npm install
 npm run dev       # http://localhost:3000
 npm test          # rules tests, 400 whole bot games and table tests; a red test blocks the deploy
 npm run build     # static export to out/
+npm run stats     # measures how strong every card is, for the bots and the Statistics page
 ```
 
 Pushing to `main` builds and deploys to GitHub Pages. In the repository settings, set **Pages → Source** to
 **GitHub Actions** once. To try a table alone, open the app in two tabs.
+
+### Statistics
+
+In developer mode (`npm run dev`, or `?dev` behind the address) the menu has a **Statistics** page. It shows what every card does to
+the chance to win, and can run new simulations. `npm run stats` does the same on more processor cores and saves the result for the
+bots; the top of `scripts/stats.mjs` lists its options. New cards are measured as soon as they are in `cards.ts`; until then the
+bots treat them as average. `npm run stats -- --pairs` measures synergy (two classes on one player, or on allies) and counters
+(against enemies) with a million games, about 20 minutes; bots use it to draft, choose and swap classes. Starting cards are dealt at random in a simulation, because drafted cards go to whoever chooses first.
 
 | Where | What |
 |---|---|
 | `src/game/cards.ts` | Every card. Generated: `node scripts/make-cards.mjs` reads the CSV files of the sibling `Dicetastic` repo |
 | `src/game/engine.ts` | The rules, as a generator that yields what happens and what somebody has to decide |
 | `src/game/bot.ts` | What the bots choose |
+| `src/game/simulate.ts`, `stats.ts`, `pairs.ts` and their `.json` | Whole games between bots, what is counted, and the saved result the bots go by |
 | `src/net/table.ts` | Runs one game: seats, clocks, responses, bots, saving, and what each seat may see |
 | `src/net/session.ts` | Hosting and joining |
 | `src/components/` | The screens |

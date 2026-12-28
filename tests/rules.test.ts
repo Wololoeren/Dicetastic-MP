@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { botPlay } from "@/game/bot";
 import { internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus } from "@/game/engine";
 import type { Answer, Ask, Game, Gen } from "@/game/types";
 import { NAMES } from "./sim";
@@ -62,8 +63,33 @@ describe("attack and damage roll", () => {
   });
   test("the extra die rules of Sergeant and Joker", () => {
     const g = table({ 1: ["joker"], 3: ["sergeant"] });
-    expect([6, 5, 4, 3, 2, 1].map((n) => minSetAside(g, 0, n))).toEqual([2, 2, 2, 2, 2, 1]);
+    expect([6, 5, 4, 3, 2, 1].map((n) => minSetAside(g, 0, n))).toEqual([2, 1, 1, 2, 2, 1]);
     expect(minSetAside(g, 4, 3)).toBe(1); // Ed attacks Flo, not the Joker
+  });
+});
+
+describe("bots", () => {
+  test("an endless row of Level up ends: a bot plays at most 30 cards in one turn", () => {
+    const g = table({ 0: ["general"] }, { 0: ["level-up"] });
+    g.moment = { k: "free" }; g.classDeck = []; g.abilityDeck = g.abilityDeck.filter((c) => c.id === "level-up").slice(0, 3);
+    let n = 0;
+    for (;;) {
+      const a = botPlay(g, 0, playable(g, 0, true));
+      if (!a) break;
+      go(g, I.playCard(g, a, true)); n++;
+    }
+    expect(n).toBe(30); expect(g.players[0].hand.length).toBe(1);
+  });
+  test("no enemy can be targeted: Mind-games still gets a valid answer, and nothing is aimed at an ally", () => {
+    for (const id of ["mind-games", "backstab", "demote", "scope"]) {
+      const g = table({}, { 0: [id] });
+      for (const s of [1, 3, 5]) g.players[s].untargetable = true;
+      g.moment = id === "backstab" ? { k: "end", seat: 0 } : { k: "free" };
+      expect(botPlay(g, 0, playable(g, 0, true)), id).toBeNull();
+      const before = JSON.stringify(g.players.map((p) => p.hp));
+      go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); // a person may still play it, and a bot then answers
+      if (id !== "backstab") expect(JSON.stringify(g.players.map((p) => p.hp))).toBe(before);
+    }
   });
 });
 
@@ -154,6 +180,31 @@ describe("classes", () => {
     go(g, I.turnStart(g, 2)); expect(g.players[4].classes).toHaveLength(0);
     g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 1, play: { uid: g.players[1].hand[0].uid } }, true), (a) => ({ pick: [a.options.find((o) => o.seat === 0 || o.cls === "druid")!.id] }));
     expect(g.players[0].classes).toHaveLength(0);
+  });
+});
+
+describe("sharing", () => {
+  const ids = (g: Game, s: number) => g.players[s].classes.map((c) => c.id);
+  const first = (a: Ask) => (a.title.startsWith("Enchanter") ? { pick: [a.options[0].id] } : null);
+  const borrow = (g: Game, s: number, id: string) => g.players[s].classes.push({ ...g.players[s].classes[0], uid: ++g.uid, id, shared: { until: "card", by: s } });
+  test("two Enchanters on a team never give anybody a class twice, nor pass on a shared one", () => {
+    const g = table({ 0: ["enchanter", "ghost"], 2: ["wizard"], 4: ["monster"] }); borrow(g, 2, "enchanter");
+    g.turn = 2; go(g, I.turnEnd(g, 2), first);
+    expect(ids(g, 0)).toEqual(["enchanter", "ghost", "wizard"]); expect(ids(g, 4)).toEqual(["monster", "wizard"]);
+    const offered: string[] = [];
+    g.turn = 0; go(g, I.turnEnd(g, 0), (a) => { if (a.title.startsWith("Enchanter")) offered.push(...a.options.map((o) => o.cls!)); return first(a); });
+    expect(offered).toEqual(["ghost"]); expect(ids(g, 2)).toEqual(["wizard", "enchanter", "ghost"]); expect(ids(g, 4)).toEqual(["monster", "wizard", "ghost"]);
+  });
+  test("Enchanter does not ask when there is nothing new to share", () => {
+    const g = table({ 0: ["enchanter"], 2: ["wizard"] }); borrow(g, 0, "wizard");
+    let asked = false; g.turn = 0; go(g, I.turnEnd(g, 0), (a) => { asked ||= a.title.startsWith("Enchanter"); return null; }); expect(asked).toBe(false); expect(ids(g, 4)).toEqual([]);
+  });
+  test("gaining the card itself replaces the shared one", () => {
+    const g = table({ 0: ["mage"] }); borrow(g, 0, "ghost"); go(g, I.gainClass(g, 0, "ghost")); expect(g.players[0].classes.map((c) => [c.id, !!c.shared])).toEqual([["mage", false], ["ghost", false]]);
+  });
+  test("what a dead Enchanter shared ends when their turn would start", () => {
+    const g = table({ 0: ["enchanter", "ghost"] }); g.turn = 0; go(g, I.turnEnd(g, 0), first); expect(ids(g, 2)).toEqual(["ghost"]);
+    g.players[0].hp = 0; go(g, I.turn(g, 0)); expect(ids(g, 2)).toEqual([]);
   });
 });
 

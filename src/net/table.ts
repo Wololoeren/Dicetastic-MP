@@ -8,7 +8,7 @@ export interface Options { react: number; think: number }
 export const DEFAULT_OPTIONS: Options = { react: 10, think: 90 };
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][] }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 3;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];

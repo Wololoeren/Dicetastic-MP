@@ -1,31 +1,54 @@
 /** What a bot would do. It only ever looks at what its own seat may know. */
-import { CLASSES } from "./cards";
-import { alive, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, validAct } from "./engine";
+import { active, alive, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, validAct } from "./engine";
+import measuredFits from "./fits.json";
+import { pairAt, type Fits } from "./pairs";
+import measured from "./stats.json";
+import { worthsFrom, type Stats, type Worths } from "./stats";
 import type { Act, Answer, ClassInst, Game, Play } from "./types";
 
-/** Rough worth of a class, 0 to 10. */
-const WORTH: Record<string, number> = {
-  mage: 7, rogue: 7, barbarian: 7, paladin: 6, "death-knight": 6, vampire: 6, shaman: 5, thief: 4, bard: 4, demon: 6, priest: 8, monk: 6,
-  "beast-master": 6, cleric: 6, warlock: 6, druid: 6, warrior: 7, "demon-hunter": 5, hunter: 6, mystic: 1, psychic: 6, ghost: 7, zombie: 7, orc: 6,
-  human: 6, gnome: 2, tinker: 6, fishkin: 7, ooze: 5, enchanter: 5, mentor: 5, necromancer: 4, evoker: 5, dwarf: 6, werewolf: 4, goblin: 4, elf: 5,
-  dragon: 6, berserker: 6, halfling: 4, angel: 5, devil: 7, emo: 6, medusa: 8, imp: 6, monster: 4, ranger: 6, "shield-master": 4, pirate: 8,
-  wizard: 7, witch: 6, joker: 6, general: 7, sergeant: 7, cook: 7,
-};
-const CARD_WORTH: Record<string, number> = {
-  "triple-class": 9, "dual-class": 8, "level-up": 7, critical: 6, "critical-hit": 7, revive: 7, merge: 3, dagger: 6, bless: 6, trio: 6, shield: 6,
-  "treasure-map": 5, backstab: 6, heal: 5, steal: 5, curse: 5, demote: 5, "mind-games": 5, symbiosis: 5, supercharged: 4, luck: 4, assist: 4, scope: 3, stealth: 4, generosity: 2,
-};
-export const worth = (id: string) => WORTH[id] ?? 5;
-export const cardWorth = (id: string) => CARD_WORTH[id] ?? 4;
+/** Measured by simulated games: src/game/stats.json, made with `npm run stats`. */
+const MEASURED: Worths = worthsFrom(measured as unknown as Stats);
+let by = MEASURED;
+/** Lets simulations try other values. Without an argument, back to the measured ones. */
+export const goBy = (w: Worths = MEASURED) => { by = w; };
+/** A card without statistics yet counts as average. */
+export const worth = (id: string) => by.classes[id] ?? 5.7;
+export const cardWorth = (id: string) => by.abilities[id] ?? 5.3;
+/** Measured by `npm run stats -- --pairs`. */
+const FITS: Fits = measuredFits;
+const AT: Record<string, number> = Object.fromEntries(FITS.ids.map((id, i) => [id, i]));
 const instWorth = (c: ClassInst) => worth(c.id) + c.perm;
-export const byWorth = (cs: ClassInst[]) => [...cs].sort((a, b) => instWorth(b) - instWorth(a));
-export const pileWorth = (cls: string, ability: string) => worth(cls) + CLASSES[cls].hp / 6 + cardWorth(ability) / 3;
+/** How well this class fits a player, in points of win chance: with their own classes, their allies' and against those of the enemy. */
+export function fitPoints(g: Game, id: string, seat: number, without?: number): number {
+  const x = AT[id];
+  let n = 0;
+  if (x === undefined) return 0;
+  for (const p of g.players) {
+    if (!alive(p)) continue;
+    const how = p.seat === seat ? "same" : p.team === g.players[seat].team ? "ally" : "enemy";
+    for (const c of p.classes) {
+      const y = AT[c.id];
+      if (y !== undefined && y !== x && c.uid !== without) n += FITS[how][pairAt(FITS, x, y)] * (how === "enemy" && x > y ? -1 : 1);
+    }
+  }
+  return n / 10;
+}
+/** The same on the scale of worth. Both 0.25 and 0.48 per point won more games than leaving it out. */
+export const fit = (g: Game, id: string, seat: number, without?: number) => 0.35 * fitPoints(g, id, seat, without);
+/** The best class first, for the player who has it, or for the player who would get it. */
+export function byWorth(cs: ClassInst[], g: Game, to?: number) {
+  const value = new Map(cs.map((c) => [c, instWorth(c) + fit(g, c.id, to ?? c.owner)]));
+  return [...cs].sort((a, b) => value.get(b)! - value.get(a)!);
+}
+export const pileWorth = (cls: string, ability: string) => (by.startClasses[cls] ?? 0) + (by.startAbilities[ability] ?? 0);
 
 const foes = (g: Game, seat: number) => g.players.filter((p) => alive(p) && p.team !== g.players[seat].team);
-/** The enemy closest to dying, among the offered seats if there is a choice. */
-export function weakest(g: Game, seat: number, seats?: number[]): number {
-  const f = foes(g, seat).filter((p) => !seats || seats.includes(p.seat)).sort((a, b) => a.hp - b.hp);
-  return f[0]?.seat ?? seats?.[0] ?? seat;
+/** The enemies a card can be aimed at: an untargetable one cannot, because yourself is always valid. */
+const reachable = (g: Game, seat: number) => foes(g, seat).filter((p) => !p.untargetable);
+/** The enemy closest to dying, among the offered seats. Null if they offer no enemy: better nobody than an ally. */
+export function weakest(g: Game, seat: number, seats: number[]): number | null {
+  const f = foes(g, seat).filter((p) => seats.includes(p.seat)).sort((a, b) => a.hp - b.hp);
+  return f[0]?.seat ?? null;
 }
 export function neediest(g: Game, seat: number, seats: number[]): number {
   const mine = seats.map((s) => g.players[s]).filter((p) => p.team === g.players[seat].team);
@@ -48,46 +71,175 @@ const THROWS: { top: number[]; p: number }[][] = [[]];
     THROWS.push(out);
   }
 }
-const worthOf = (score: number, hp: number) => {
-  if (score > 30) return 1.9 * (score - 30) + 0.8;
-  if (score === 30) return 1.5;
-  return -(30 - score) * 0.9 - (30 - score >= hp ? 12 : 0);
-};
-export function attackDice(g: Game, seat: number): number[] {
-  const roll = g.roll!;
-  const bonus = scoreBonus(g, seat).reduce((n, b) => n + b.n, 0);
-  const hp = g.players[seat].hp;
-  const memo = new Map<number, number>();
-  const best = (n: number, sum: number): number => {
-    if (!n) return worthOf(sum + bonus, hp);
-    const key = n * 100 + sum;
-    const known = memo.get(key);
-    if (known !== undefined) return known;
-    const min = minSetAside(g, seat, n);
-    let ev = 0;
-    for (const { top, p } of THROWS[n]) {
-      let max = -Infinity, s = sum;
-      for (let k = 1; k <= n; k++) {
-        s += top[k - 1];
-        if (k >= min) max = Math.max(max, best(n - k, s));
-      }
-      ev += p * max;
-    }
-    memo.set(key, ev);
-    return ev;
-  };
-  const free = freeIdx(roll).sort((a, b) => roll.dice[b].v - roll.dice[a].v);
-  let pick = free, top = -Infinity, s = roll.sum;
-  for (let k = 1; k <= free.length; k++) {
-    s += roll.dice[free[k - 1]].v;
-    const v = k >= minSetAside(g, seat, free.length) ? best(free.length - k, s) : -Infinity;
-    if (v > top) { top = v; pick = free.slice(0, k); }
+const CHOOSE = [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1], [1, 5, 10, 10, 5, 1], [1, 6, 15, 20, 15, 6, 1]];
+const chance = (n: number, k: number, q: number) => CHOOSE[n][k] * q ** k * (1 - q) ** (n - k);
+/** How many dice a damage roll still sets aside on average when n dice are thrown, by the number of faces that count. */
+const MORE = [1, 2].map((faces) => {
+  const e = Array(7).fill(0);
+  for (let round = 0; round < 60; round++) {
+    for (let n = 1; n <= 6; n++) { e[n] = 0; for (let k = 1; k <= n; k++) e[n] += chance(n, k, faces / 6) * (k + e[n - k]); }
+    e[0] = e[6]; // Rollover
   }
-  return pick;
+  return e;
+});
+
+/** Everything below is counted in health: one point is one damage dealt, or one damage less taken. */
+const CARD = 4;
+const own = (g: Game, seat: number, id: string) => g.players[seat].classes.filter((c) => c.id === id && active(g, c)).length;
+const team = (g: Game, seat: number, id: string) => g.players.filter((p) => p.team === g.players[seat].team).reduce((n, p) => n + own(g, p.seat, id), 0);
+const anywhere = (g: Game, id: string) => g.players.reduce((n, p) => n + own(g, p.seat, id), 0);
+/** What an ability card is worth to this player. */
+const cardFor = (g: Game, seat: number) => CARD * (own(g, seat, "halfling") ? 1.7 : 1);
+
+/** How the classes in play turn one set-aside die of a damage roll into damage. */
+function hitting(g: Game, seat: number) {
+  const target = mainTarget(g, seat);
+  let times = (1 + own(g, seat, "mage") / 2) * (4 / 3) ** team(g, seat, "barbarian");
+  if (target !== null && g.players[target].hp > 15) times *= 2 ** own(g, seat, "pirate");
+  const others = foes(g, seat).filter((p) => p.seat !== target);
+  if (own(g, seat, "dragon")) times *= 1 + others.length / 4;
+  if (own(g, seat, "monster")) times *= 1 + others.filter((p) => p.classes.some((c) => c.shared)).length;
+  const faces = (tn: number) => (tn > 1 ? own(g, seat, "monk") : team(g, seat, "goblin")) ? 1 : 0;
+  return { times, human: team(g, seat, "human"), rogue: 3 * team(g, seat, "rogue"), next: 1.7 * own(g, seat, "wizard"), more: (tn: number) => MORE[faces(tn)], q: (tn: number) => (faces(tn) + 1) / 6 };
+}
+
+/** What an attack-score is worth to this player, with the classes in play. `key` is all it depends on. */
+function scoreWorth(g: Game, seat: number): { key: string; at: (score: number) => number } {
+  const me = g.players[seat], card = cardFor(g, seat);
+  const hit = hitting(g, seat), imps = anywhere(g, "imp"), enemies = foes(g, seat);
+  const pool = enemies.reduce((n, p) => n + p.hp, 0);
+  const mates = g.players.filter((p) => p.team === me.team && p !== me);
+  const bard = own(g, seat, "bard") * CARD * (1 + mates.filter(alive).length), monk = own(g, seat, "monk") * card;
+  const druid = 1 + team(g, seat, "druid"), vampire = own(g, seat, "vampire"), wounds = me.max - me.hp;
+  const revive = own(g, seat, "cleric") && mates.some((p) => !alive(p)) ? 10 : 0;
+  const medusa = own(g, seat, "medusa") ? enemies.reduce((n, p) => n + Math.min(p.hp, 5 * p.classes.length) + 2 * p.classes.length, 0) : 0;
+  const hurt = 0.9 - 0.3 * own(g, seat, "devil"), hunter = own(g, seat, "demon-hunter");
+  const necromancers = CARD * (team(g, seat, "necromancer") - own(g, seat, "necromancer"));
+  const dying = mates.some(alive) ? 12 : 40;
+  const key = [me.hp, wounds, pool, card, hit.times, hit.human, hit.rogue, hit.next, hit.q(1), hit.q(2), imps, bard, monk, druid, vampire, revive, medusa, hurt, hunter, necromancers, dying].join();
+  const at = (score: number) => {
+    let v = score >= 29 && score <= 31 ? bard : 0;
+    if (score < 30) {
+      const n = 30 - score + imps;
+      return v - n * hurt - (n >= me.hp ? dying : 0) + hunter * Math.min(n, pool) + necromancers;
+    }
+    if (score === 30) return v + card;
+    if (score === 31) v += monk;
+    if (score >= 37 && medusa) return v + medusa;
+    const tn = score - 30, dice = hit.more(tn)[6];
+    const damage = hit.times * (dice * (tn * (tn === 1 ? druid : 1) + hit.human) + hit.rogue * (1 - (1 - hit.q(tn)) ** 6));
+    if (vampire) v += Math.min(wounds, damage / 3) * 0.9;
+    if (revive && damage > 5) v += revive;
+    return v + Math.min(damage, 1.5 * pool) + dice * hit.next;
+  };
+  return { key, at };
+}
+
+/** By how much Elf lowers this attack-score: only for a score that is worth more, like 31 for Bard. */
+export function scoreCut(g: Game, seat: number, score: number): number {
+  const v = scoreWorth(g, seat).at;
+  return [0, 1, 2].sort((a, b) => v(score - b) - v(score - a))[0];
+}
+/** Values of positions already worked out, by everything they depend on: one attack roll asks for the same ones several times. */
+const KNOWN = new Map<string, Float64Array>();
+/** The best way to go on with an attack roll. */
+function attackPlan(g: Game, seat: number) {
+  const bonus = scoreBonus(g, seat).reduce((n, b) => n + b.n, 0);
+  const least = [0, 1, 2, 3, 4, 5, 6].map((n) => minSetAside(g, seat, n));
+  const witch = own(g, seat, "witch"), shaman = team(g, seat, "shaman") * 2 - anywhere(g, "shaman");
+  const pain = witch * (1 + anywhere(g, "imp")) * 0.9;
+  /** What setting aside a face adds to the attack-score, and what else it brings. */
+  const add = [0, 1, 2, 3, 4, 5 + witch, 6];
+  const side = [0, shaman * CARD, shaman * CARD, 0, 0, -pain, 0];
+  const rank = (v: number) => 1.9 * add[v] + side[v];
+  const byRank = (dice: number[]) => [...dice].sort((a, b) => rank(b) - rank(a));
+  const plain = [2, 3, 4, 5, 6].every((v) => rank(v) >= rank(v - 1));
+  const worthOf = scoreWorth(g, seat);
+  const key = [worthOf.key, bonus, least, witch, side].join();
+  let memo = KNOWN.get(key)!;
+  if (!memo) {
+    if (KNOWN.size > 500) KNOWN.clear();
+    KNOWN.set(key, (memo = new Float64Array(6 * 50).fill(NaN)));
+  }
+  /** The best number of these dice to set aside, best dice first, and what that is worth. */
+  const choose = (dice: number[], sum: number): { k: number; v: number } => {
+    const n = dice.length;
+    let k = n, v = -Infinity, s = sum, extra = 0;
+    for (let i = 1; i <= n; i++) {
+      s += add[dice[i - 1]];
+      extra += side[dice[i - 1]];
+      if (i < least[n]) continue;
+      const x = extra + thrown(n - i, s);
+      if (x > v) { v = x; k = i; }
+    }
+    return { k, v };
+  };
+  const thrown = (n: number, sum: number): number => {
+    const at = n * 50 + sum;
+    if (!Number.isNaN(memo[at])) return memo[at];
+    if (!n) return (memo[at] = worthOf.at(Math.max(0, sum + bonus)));
+    let v = 0;
+    for (const { top, p } of THROWS[n]) {
+      // The same as choose(), without making anything: this runs millions of times.
+      const dice = plain ? top : byRank(top);
+      let best = -Infinity, s = sum, extra = 0;
+      for (let i = 1; i <= n; i++) {
+        s += add[dice[i - 1]];
+        extra += side[dice[i - 1]];
+        if (i < least[n]) continue;
+        const x = extra + thrown(n - i, s);
+        if (x > best) best = x;
+      }
+      v += p * best;
+    }
+    memo[at] = v;
+    return v;
+  };
+  return { rank, byRank, choose };
+}
+/** What this player does with the attack roll on the table. `reroll` is what a reroll of up to 3 dice gains, and which dice. */
+export function attackDice(g: Game, seat: number, mayReroll = false): { dice: number[]; reroll: { gain: number; dice: number[] } } {
+  const roll = g.roll!;
+  const { rank, byRank, choose } = attackPlan(g, seat);
+  const free = freeIdx(roll).sort((a, b) => rank(roll.dice[b].v) - rank(roll.dice[a].v));
+  const faces = free.map((i) => roll.dice[i].v);
+  const now = choose(faces, roll.sum);
+  const reroll = { gain: -Infinity, dice: [] as number[] };
+  if (mayReroll) {
+    for (let m = 1; m <= Math.min(3, free.length); m++) {
+      const keep = faces.slice(0, -m);
+      const v = THROWS[m].reduce((t, { top, p }) => t + p * choose(byRank([...keep, ...top]), roll.sum).v, 0) - now.v;
+      if (v > reroll.gain) Object.assign(reroll, { gain: v, dice: free.slice(-m) });
+    }
+  }
+  return { dice: free.slice(0, now.k), reroll };
+}
+/** What Warlock's 2 self-inflicted damage costs this player. */
+export function warlockCost(g: Game, seat: number): number {
+  const n = 2 + anywhere(g, "imp");
+  if (n >= g.players[seat].hp) return 99;
+  return n * (g.players[seat].hp <= 6 ? 2 : 0.9) - n * own(g, seat, "demon-hunter") - CARD * (team(g, seat, "necromancer") - own(g, seat, "necromancer"));
 }
 
 /* ---- the damage roll ---- */
 
+/** What rerolling loose dice adds to a damage roll, on average. */
+function damageReroll(g: Game, seat: number): { gain: number; dice: number[] } {
+  const roll = g.roll!, hit = hitting(g, seat), more = hit.more(roll.tn), q = hit.q(roll.tn);
+  const free = freeIdx(roll), loose = free.filter((i) => !isMatch(g, roll, roll.dice[i].v)), h = free.length - loose.length;
+  const after = (k: number) => (k ? k + more[free.length - k] : 0);
+  const m = Math.min(3, loose.length);
+  let v = -after(h);
+  for (let k = 0; k <= m; k++) v += chance(m, k, q) * after(h + k);
+  return { gain: v * (hit.times * (roll.tn + hit.human) + hit.next), dice: loose.slice(0, m) };
+}
+/** What one more matching die adds to a damage roll. */
+function assistGain(g: Game, seat: number): number {
+  const roll = g.roll!, hit = hitting(g, seat), more = hit.more(roll.tn), free = freeIdx(roll);
+  const h = free.filter((i) => isMatch(g, roll, roll.dice[i].v)).length;
+  const after = (k: number) => (k ? k + more[free.length - k] : 0);
+  return h < free.length ? (after(h + 1) - after(h)) * hit.times * (roll.tn + hit.human) : 0;
+}
 const subsets = (idx: number[]) => Array.from({ length: 2 ** idx.length }, (_, m) => idx.filter((_, i) => m & (1 << i))).sort((a, b) => a.length - b.length);
 export function damageAct(g: Game, seat: number, acts: Act[]): { act: string; dice: number[] } {
   const roll = g.roll!;
@@ -103,56 +255,117 @@ export function damageAct(g: Game, seat: number, acts: Act[]): { act: string; di
     const i = loose.find((d) => isMatch(g, roll, 7 - v(d)));
     if (i !== undefined) return { act: "cook", dice: [i] };
   }
-  if (has("ranger")) {
-    const run = subsets(free).reverse().find((s) => validAct(roll, "ranger", s));
-    if (run && [0, 0, 0, 6, 10, 15, 21][run.length] > run.filter((i) => !loose.includes(i)).length * roll.tn) return { act: "ranger", dice: run };
+  const more = hitting(g, seat).more(roll.tn), hits = free.length - loose.length;
+  // Dice already set aside in this throw keep the roll going, just like a match does.
+  let best = { act: "go", dice: [] as number[] }, top = hits ? hits + more[loose.length] : 0;
+  const consider = (act: string, dice: number[], points: number) => {
+    const matches = dice.filter((i) => !loose.includes(i)).length;
+    const x = points / roll.tn + (hits - matches) + more[free.length - dice.length - (hits - matches)];
+    if (x > top) { top = x; best = { act, dice }; }
+  };
+  if (has("ranger")) for (const s of subsets(free)) if (validAct(roll, "ranger", s)) consider("ranger", s, [0, 0, 0, 6, 10, 15, 21][s.length]);
+  if (has("medusa")) for (const s of subsets(loose)) if (validAct(roll, "medusa", s)) consider("medusa", s, roll.tn);
+  if (best.act !== "go") return best;
+  const { times, human } = hitting(g, seat);
+  if (has("beast") && loose.length && (hits + 1 + more[loose.length - 1] - top) * times * (roll.tn + human) > CARD) return { act: "beast", dice: [loose[0]] };
+  if (has("warlock") && loose.length) {
+    const r = damageReroll(g, seat);
+    if (r.gain > warlockCost(g, seat)) return { act: "warlock", dice: r.dice };
   }
-  if (has("medusa")) {
-    const sum = subsets(loose).find((s) => validAct(roll, "medusa", s));
-    if (sum) return { act: "medusa", dice: sum };
-  }
-  const hits = free.length - loose.length;
-  if (has("beast") && loose.length && (loose.length === 1 || g.players[seat].hand.length > 2 || roll.tn >= 5)) return { act: "beast", dice: [loose[0]] };
-  if (has("warlock") && !hits && loose.length >= 2 && g.players[seat].hp > 8 && roll.tn >= 3) return { act: "warlock", dice: loose.slice(0, 3) };
-  return { act: "go", dice: [] };
+  return best;
 }
+
+/* ---- choosing players and classes ---- */
+
+/** What healing this player by n is worth: more when close to dying, and overhealing makes Angel stronger. */
+function healWorth(g: Game, by: number, to: number, n: number): number {
+  const p = g.players[to];
+  const got = Math.min(n, p.max - p.hp);
+  const cleric = g.players.some((q) => q.team === p.team && q !== p && q.classes.some((c) => c.id === "cleric" && active(g, c) && !g.usedTurn.includes(`c${c.uid}`)));
+  return (got * (p.hp <= 12 ? 1.6 : 1) + (n > got ? 6 * own(g, to, "angel") : 0) + (cleric ? CARD : 0)) * (p.team === g.players[by].team ? 1 : -1);
+}
+export const healTarget = (g: Game, seat: number, seats: number[], n: number) => [...seats].sort((a, b) => healWorth(g, seat, b, n) - healWorth(g, seat, a, n))[0];
+const strength = (g: Game, seat: number) => g.players[seat].classes.reduce((n, c) => n + (c.shared ? 0 : instWorth(c)), 0);
+/** Whom to revive: the dead ally with the best classes, or else a living Angel, who heals 10. */
+export function reviveTarget(g: Game, seat: number, seats: number[]): number | null {
+  const mine = seats.filter((s) => g.players[s].team === g.players[seat].team);
+  return mine.filter((s) => !alive(g.players[s])).sort((a, b) => strength(g, b) - strength(g, a))[0] ?? mine[0] ?? null;
+}
+/** Whom to steal a card from: the enemy with the most. */
+export const richest = (g: Game, seat: number, seats: number[]) => seats.filter((s) => g.players[s].team !== g.players[seat].team).sort((a, b) => g.players[b].hand.length - g.players[a].hand.length)[0] ?? null;
+/** The ally who needs the protection of being untargetable most: hurt, and in reach of enemies who still have a turn this round. */
+function threatened(g: Game, seat: number): number | null {
+  const later = foes(g, seat).filter((p) => (p.seat - g.starter + 6) % 6 > (g.turn - g.starter + 6) % 6);
+  const risk = (s: number) => later.filter((p) => mainTarget(g, p.seat) === s).length * (30 - Math.min(29, g.players[s].hp));
+  const mine = g.players.filter((p) => alive(p) && !p.untargetable && p.team === g.players[seat].team && p.hp <= 18).map((p) => p.seat).sort((a, b) => risk(b) - risk(a));
+  return mine.length && risk(mine[0]) > 0 ? mine[0] : null;
+}
+export const stealthTarget = (g: Game, seat: number, seats: number[]) => threatened(g, seat) ?? neediest(g, seat, seats);
+/** Classes which work again for everybody who shares them, and those which hurt or do nothing when shared. */
+const SHARED: Record<string, number> = {
+  fishkin: 4, shaman: 3, tinker: 4, rogue: 3, human: 3, sergeant: 3, general: 3, mentor: 2, zombie: 3, barbarian: 2,
+  emo: -9, monster: -9, goblin: -4, werewolf: -4, joker: -2, orc: -2, "beast-master": -1, enchanter: -9,
+};
+export const byShared = (cs: ClassInst[]) => [...cs].sort((a, b) => worth(b.id) + (SHARED[b.id] ?? 0) - worth(a.id) - (SHARED[a.id] ?? 0));
+/** Monster hits everybody who shares a class, allies too. */
+export const sharingHurts = (g: Game) => anywhere(g, "monster") > 0;
+/** Which class Werewolf replaces: anything below what a new class is worth on average. Itself only when it has nothing left to improve. */
+export function replaceable(g: Game, seat: number): ClassInst | undefined {
+  const mine = g.players[seat].classes.filter((c) => !c.shared);
+  const bad = byWorth(mine.filter((c) => c.id !== "werewolf"), g).at(-1);
+  if (bad && instWorth(bad) + fit(g, bad.id, seat) < 5.7) return bad;
+  return mine.find((c) => c.id === "werewolf");
+}
+/** Merge is for saving the classes of an ally who is about to die. */
+export const mergeable = (g: Game, me: number, from: ClassInst[]) => byWorth(from.filter((c) => g.players[c.owner].hp <= 10 && g.players[me].hp > g.players[c.owner].hp + 5), g, me)[0];
 
 /* ---- ability cards ---- */
 
 /** The ability card this bot wants to play right now, if any. */
 export function botPlay(g: Game, seat: number, plays: Play[]): Answer | null {
+  // With every class in play, Level up can draw the next Level up forever.
+  if (g.usedTurn.filter((x) => x === `play${seat}`).length >= 30) return null;
   const me = g.players[seat];
   const m = g.moment;
   const mine = (s: number) => g.players[s].team === me.team;
   const allies = g.players.filter((p) => mine(p.seat) && p !== me && alive(p));
   const roll = g.roll;
-  const own = m.k === "free" && g.turn === seat;
+  const free = m.k === "free" && g.turn === seat;
+  /** The damage roll already beats every enemy. More would only spill over to its own team. */
+  const wins = () => {
+    const hit = hitting(g, roll!.seat);
+    return Math.max(0, roll!.sum + roll!.perDie * roll!.count) * roll!.times * Math.min(hit.times, 2) >= foes(g, seat).reduce((n, p) => n + p.hp, 0);
+  };
   const wants = (id: string): boolean => {
     switch (id) {
       case "shield": return !!g.hit && mine(g.hit.to) && (g.hit.amount >= 5 || g.hit.amount >= g.players[g.hit.to].hp);
-      case "heal": return g.players.some((p) => mine(p.seat) && alive(p) && p.max - p.hp >= 5);
-      case "bless": return mine(roll!.seat) && roll!.count >= 2;
+      case "heal": return g.players.some((p) => mine(p.seat) && alive(p) && healWorth(g, seat, p.seat, 5) >= 5);
+      case "bless": return mine(roll!.seat) && roll!.count >= 2 && !wins();
       case "curse": return !mine(roll!.seat) && roll!.count >= 2;
-      case "critical-hit": return mine(roll!.seat) && roll!.sum >= 5;
-      case "dagger": return mine(roll!.seat) && roll!.score! >= 27 && roll!.score! <= 34;
-      case "luck": return m.k === "throw" && m.kind === "damage" && mine(roll!.seat) && freeIdx(roll!).every((i) => !isMatch(g, roll!, roll!.dice[i].v)) && freeIdx(roll!).length >= 2;
-      case "assist": return m.k === "throw" && m.kind === "damage" && freeIdx(roll!).some((i) => !isMatch(g, roll!, roll!.dice[i].v) && isMatch(g, roll!, 7 - roll!.dice[i].v));
+      case "critical-hit": return mine(roll!.seat) && roll!.sum >= 6 && !wins();
+      case "dagger": return mine(roll!.seat) && roll!.score! >= 27;
+      case "luck": return m.k === "throw" && mine(roll!.seat) && (m.kind === "damage" ? damageReroll(g, roll!.seat) : attackDice(g, roll!.seat, true).reroll).gain > 3;
+      case "assist": return m.k === "throw" && m.kind === "damage" && freeIdx(roll!).some((i) => !isMatch(g, roll!, roll!.dice[i].v) && isMatch(g, roll!, 7 - roll!.dice[i].v)) && assistGain(g, roll!.seat) >= 8;
       case "supercharged": return roll!.tn <= 3;
-      case "steal": case "backstab": return true;
-      case "stealth": return own && me.hp <= 14;
-      case "revive": return own && g.players.some((p) => mine(p.seat) && !alive(p));
-      case "dual-class": return own && [me, ...allies].some((p) => p.classes.length < 2);
-      case "triple-class": case "level-up": case "trio": case "treasure-map": return own;
-      case "scope": return own && weakest(g, seat) !== mainTarget(g, seat);
-      case "demote": return own && foes(g, seat).some((p) => p.classes.some((c) => !c.shared && instWorth(c) >= 6));
-      case "mind-games": {
-        const take = byWorth(foes(g, seat).flatMap((p) => p.classes.filter((c) => !c.shared)))[0];
-        const give = byWorth(me.classes.filter((c) => !c.shared)).at(-1);
-        return own && !!take && !!give && instWorth(take) > instWorth(give);
+      case "steal": return true;
+      case "backstab": return reachable(g, seat).length > 0;
+      case "stealth": return free && threatened(g, seat) !== null;
+      case "revive": return free && g.players.some((p) => mine(p.seat) && (!alive(p) || (own(g, p.seat, "angel") > 0 && p.max - p.hp >= 10)));
+      case "dual-class": return free && [me, ...allies].some((p) => p.classes.length < 2);
+      case "triple-class": case "level-up": case "trio": case "treasure-map": return free;
+      case "scope": {
+        const t = weakest(g, seat, reachable(g, seat).map((p) => p.seat));
+        return free && t !== null && t !== mainTarget(g, seat);
       }
-      case "merge": return own && allies.some((p) => p.classes.length >= 3);
-      case "generosity": return own && me.classes.filter((c) => !c.shared).length >= 2 && allies.some((p) => p.classes.length < me.classes.length);
-      case "symbiosis": return own;
+      case "demote": return free && reachable(g, seat).some((p) => p.classes.some((c) => !c.shared && instWorth(c) >= 6));
+      case "mind-games": {
+        const take = byWorth(reachable(g, seat).flatMap((p) => p.classes.filter((c) => !c.shared)), g)[0];
+        const give = byWorth(me.classes.filter((c) => !c.shared), g).at(-1);
+        return free && !!take && !!give && instWorth(take) + fit(g, take.id, seat, give.uid) > instWorth(give) + fit(g, give.id, seat);
+      }
+      case "merge": return free && (allies.some((p) => p.classes.length >= 3) || !!mergeable(g, seat, allies.filter((p) => p.classes.length > 1).flatMap((p) => p.classes.filter((c) => !c.shared))));
+      case "generosity": return free && allies.length > 0;
+      case "symbiosis": return free && !sharingHurts(g);
       default: return false;
     }
   };

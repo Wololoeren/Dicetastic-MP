@@ -57,7 +57,7 @@ export const CLASS_LIST: ClassDef[] = [
   {"id":"witch","name":"Witch","tag":"Chaotic","hp":25,"symbol":"Q♥","abilities":[{"kind":"Passive" as const,"text":"Gain +1 to attack-score when setting aside a 5 during attack rolls."},{"kind":"Passive" as const,"text":"Take 1 self-inflicted-damage when you set aside a 5."}]},
   {"id":"joker","name":"Joker","tag":"Good","hp":40,"symbol":"☯","abilities":[{"kind":"Passive" as const,"text":"Your attackers must set aside an extra dice on attack rolls with 3 or 2 dice."},{"kind":"Passive" as const,"text":"Swap this class for 1 class from your attacker when you take damage."}]},
   {"id":"general","name":"General","tag":"Lawful","hp":30,"symbol":"K♥","abilities":[{"kind":"Passive" as const,"text":"Ally players gain +1 to attack-score."},{"kind":"Passive" as const,"text":"Draw 1 ability card when any damage is reduced."}]},
-  {"id":"sergeant","name":"Sergeant","tag":"Lawful","hp":40,"symbol":"☯","abilities":[{"kind":"Passive" as const,"text":"Enemy players must set aside an extra dice on attack rolls with 6, 5 or 4 dice."},{"kind":"Passive" as const,"text":"Players on your team may play an ability card as if another player played it."}]},
+  {"id":"sergeant","name":"Sergeant","tag":"Lawful","hp":40,"symbol":"☯","abilities":[{"kind":"Passive" as const,"text":"Enemy players must set aside an extra dice on attack rolls with 6 dice."},{"kind":"Passive" as const,"text":"Players on your team may play an ability card as if another player played it."}]},
   {"id":"cook","name":"Cook","tag":"Good","hp":25,"symbol":"☯","abilities":[{"kind":"Active" as const,"text":"Flip 1 set aside dice, before setting aside a dice during damage rolls."}]},
 ];
 

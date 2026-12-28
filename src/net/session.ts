@@ -85,6 +85,8 @@ export function useSession() {
   /** Changes whenever we leave, so late callbacks of an old connection do nothing. */
   const life = useRef(0);
   const timers = useRef<ReturnType<typeof setInterval>[]>([]);
+  /** The table we are at, to go back to it after `npm run dev` has replaced the code under a running game. */
+  const at = useRef<{ name: string; code?: string } | null>(null);
 
   useEffect(() => {
     const s = readSave();
@@ -106,6 +108,7 @@ export function useSession() {
 
   const home = useCallback((error: string | null = null) => {
     close();
+    at.current = null;
     const s = readSave();
     setState({ ...START, name: store.get(NAME_KEY) ?? "", error, saved: s && s.log.length ? { code: s.code } : null, last: store.get(LAST_KEY) });
   }, [close]);
@@ -149,6 +152,7 @@ export function useSession() {
 
   const openHost = useCallback(async (name: string, save?: Save) => {
     close();
+    at.current = { name };
     const me = life.current;
     store.set(NAME_KEY, name);
     patch({ ...START, name, phase: "opening", host: true });
@@ -210,6 +214,7 @@ export function useSession() {
   const join = useCallback(async (rawCode: string, name: string) => {
     const code = cleanCode(rawCode);
     close();
+    at.current = { name, code };
     const me = life.current;
     store.set(NAME_KEY, name);
     patch({ ...START, name, phase: "opening" });
@@ -259,6 +264,16 @@ export function useSession() {
       connect();
     }, PING));
   }, [close, home, patch]);
+
+  // A hot reload runs the cleanup above, which ends the table, but leaves its last picture on the screen.
+  useEffect(() => {
+    const t = at.current;
+    if (!t) return;
+    const s = readSave();
+    if (t.code) void join(t.code, t.name);
+    else if (s) void openHost(t.name, s);
+    else home();
+  }, [join, openHost, home]);
 
   /* ------------------------------------------------------------- actions */
 

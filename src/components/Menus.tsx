@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
 
-export function Home({ net, sound, onCards, onRules }: { net: Net; sound: ReactNode; onCards: () => void; onRules: () => void }) {
+export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net; sound: ReactNode; onCards: () => void; /** Only in developer mode. */ onStatistics?: () => void; onRules: () => void }) {
   const s = net.state;
   const [typed, setTyped] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -37,6 +37,7 @@ export function Home({ net, sound, onCards, onRules }: { net: Net; sound: ReactN
               {s.last && !s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.join(s.last!, name)}>Return to {s.last}</button>}
               <button type="button" className="btnGhost" onClick={onCards}>View the cards</button>
               <button type="button" className="btnGhost" onClick={onRules}>Rules</button>
+              {onStatistics && <button type="button" className="btnGhost" onClick={onStatistics}>Statistics</button>}
             </div>
           </form>
         </div>

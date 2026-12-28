@@ -56,7 +56,8 @@ function useSounds(view: View, play: (n: Sound | Line, folder?: "sfx" | "voice")
 
 export default function Board({ net, view, play }: { net: Net; view: View; play: (n: Sound | Line, folder?: "sfx" | "voice") => void }) {
   const { g, you, ask } = view;
-  const game = g as unknown as Game;
+  // Other hands are hidden, but how many cards they hold is not: Steal depends on it.
+  const game = { ...g, players: g.players.map((p) => ({ ...p, hand: p.hand ?? Array(p.cards).fill(null) })) } as unknown as Game;
   const me = g.players[you];
   const [first] = useState({ fx: g.fx.at(-1)?.n ?? 0, shown: g.shown?.n ?? 0 });
   const [zoom, setZoom] = useState<Zoom | null>(null);

@@ -94,6 +94,8 @@ export interface Game {
   shown: Shown | null;
   /** 0 or 1, or "draw". */
   winner: number | "draw" | null;
+  /** Only in simulations: what was drawn unseen and what was played. */
+  track?: { seat: number; id: string; how: "drawn" | "played" }[];
 }
 
 export interface Opt { id: string; label: string; seat?: number; cls?: string; ability?: string; die?: number; note?: string }

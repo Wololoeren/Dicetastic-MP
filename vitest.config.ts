@@ -1,11 +1,12 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "url";
 
-/** The engine is plain TypeScript with no DOM in it, so the tests need
+/** No DOM: the screen test only renders to text, so the tests need
  * nothing but the "@/" alias the app itself uses. */
 export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  test: { include: ["tests/**/*.test.ts"] },
+  esbuild: { jsx: "automatic" },
+  test: { include: ["tests/**/*.test.{ts,tsx}"] },
 });

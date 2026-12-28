@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import { alive } from "@/game/engine";
 import type { Player } from "@/game/types";
 import { asset } from "@/lib/assets";
@@ -12,10 +13,16 @@ import Rules from "./Rules";
 import Sheet from "./Sheet";
 import Volume from "./Volume";
 
+/** Only developers need it, so nobody else downloads it. */
+const Statistics = dynamic(() => import("./Statistics"), { ssr: false });
+
 export default function App() {
   const net = useSession();
   const { phase, view, lobby, lost, error } = net.state;
-  const [cards, setCards] = useState(false);
+  const [page, setPage] = useState<"cards" | "statistics" | null>(null);
+  // Developer mode: `npm run dev`, or ?dev behind the address of the published game.
+  const [developer, setDeveloper] = useState(process.env.NODE_ENV === "development");
+  useEffect(() => { if (new URLSearchParams(window.location.search).has("dev")) setDeveloper(true); }, []);
   const [sheet, setSheet] = useState<"rules" | "log" | "leave" | null>(null);
   const g = view?.g;
   const last = g && g.phase === "play" && [0, 1].some((t) => g.players.filter((p) => p.team === t && alive(p as unknown as Player)).length === 1);
@@ -25,8 +32,9 @@ export default function App() {
 
   const sound = <Volume volume={volume} onChange={setVolume} test={() => play("dice")} />;
 
-  if (cards) return <Gallery onBack={() => setCards(false)} sound={sound} />;
-  if (phase === "home") return <><Home net={net} sound={sound} onCards={() => setCards(true)} onRules={() => setSheet("rules")} />{rules}</>;
+  if (page === "cards") return <Gallery onBack={() => setPage(null)} sound={sound} />;
+  if (page === "statistics") return <Statistics onBack={() => setPage(null)} sound={sound} />;
+  if (phase === "home") return <><Home net={net} sound={sound} onCards={() => setPage("cards")} onStatistics={developer ? () => setPage("statistics") : undefined} onRules={() => setSheet("rules")} />{rules}</>;
   return (
     <main className={`app${phase === "game" ? " atTable" : ""}`}>
       <div className="backdrop" style={{ backgroundImage: `url(${asset("/art/scenes/table.webp")})` }} />

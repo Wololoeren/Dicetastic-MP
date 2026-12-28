@@ -8,7 +8,7 @@
  * Wording follows the rules README (Distastic-Rules) and the cards. Where they leave room, docs/RULINGS.md has the reading used.
  */
 import { ABILITIES, ABILITY_LIST, CLASSES, CLASS_LIST } from "./cards";
-import { attackDice, botPlay, byWorth, cardWorth, damageAct, neediest, pileWorth, weakest, worth } from "./bot";
+import { attackDice, botPlay, byShared, byWorth, cardWorth, damageAct, fit, fitPoints, healTarget, mergeable, pileWorth, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost, weakest, worth } from "./bot";
 import type { AbilityInst, Act, Answer, Ask, ClassInst, Fx, Game, Gen, Opt, Play, Player, Roll } from "./types";
 
 export const HAND_LIMIT = 3;
@@ -20,7 +20,7 @@ export const alive = (p: Player) => p.hp > 0;
 export const freeIdx = (r: Roll) => r.dice.flatMap((d, i) => (d.held ? [] : [i]));
 export const dmgFace = (r: Roll) => Math.min(r.tn, 6);
 const owned = (p: Player) => p.classes.filter((c) => !c.shared);
-const active = (g: Game, c: ClassInst) => g.classesOn && !c.inactive && !c.pending && alive(g.players[c.owner]) && g.players[c.owner].classes.includes(c);
+export const active = (g: Game, c: ClassInst) => g.classesOn && !c.inactive && !c.pending && alive(g.players[c.owner]) && g.players[c.owner].classes.includes(c);
 const has = (g: Game, seat: number, id: string) => g.players[seat].classes.some((c) => c.id === id && active(g, c));
 const teamHas = (g: Game, team: number, id: string) => g.players.some((p) => p.team === team && has(g, p.seat, id));
 const sameTeam = (g: Game, a: number, b: number) => g.players[a].team === g.players[b].team;
@@ -107,13 +107,13 @@ export function scoreBonus(g: Game, seat: number): { from: string; n: number }[]
   return out;
 }
 
-/** Joker and Sergeant make a player set aside an extra die. */
+/** Joker and Sergeant make a player set aside an extra die: Sergeant only on a roll with all 6 dice. */
 export function minSetAside(g: Game, seat: number, free: number): number {
   const target = mainTarget(g, seat);
   let n = 1;
   for (const c of working(g)) {
     if (c.id === "joker" && c.owner === target && (free === 3 || free === 2)) n++;
-    if (c.id === "sergeant" && !sameTeam(g, c.owner, seat) && free >= 4) n++;
+    if (c.id === "sergeant" && !sameTeam(g, c.owner, seat) && free === 6) n++;
   }
   return Math.min(n, free);
 }
@@ -197,7 +197,11 @@ function* pickPlayer(g: Game, seat: number, title: string, seats: number[], bot:
   const open = seats.filter((s) => s === seat || !g.players[s].untargetable);
   const from = open.some((s) => s !== seat) || !seats.length ? open : seats;
   const options = from.map((s) => ({ id: String(s), label: name(g, s), seat: s }));
-  const r = yield* pick(g, seat, title, options, () => { const s = bot(from); return s === null ? [] : [String(s)]; }, o);
+  const r = yield* pick(g, seat, title, options, () => {
+    const s = bot(from);
+    // A bot that has to choose always gives a valid answer: the game would wait for it forever.
+    return s !== null && from.includes(s) ? [String(s)] : (o.min ?? 1) ? [String(from[0])] : [];
+  }, o);
   return r.length ? Number(r[0]) : null;
 }
 const classOpts = (g: Game, cs: ClassInst[]): Opt[] => cs.map((c) => ({ id: String(c.uid), label: CLASSES[c.id].name, cls: c.id, note: name(g, c.owner) }));
@@ -242,13 +246,20 @@ function takeClass(g: Game): string | null {
   if (!g.classDeck.length) g.classDeck = shuffle(g, g.classDiscard.splice(0));
   return g.classDeck.shift() ?? null;
 }
+/** The top class for this player, unseen. Simulations count these: the shuffle makes them a fair sample. */
+function drawnClass(g: Game, seat: number): string | null {
+  const id = takeClass(g);
+  if (id) g.track?.push({ seat, id, how: "drawn" });
+  return id;
+}
 function takeAbility(g: Game): AbilityInst | null {
   if (!g.abilityDeck.length) g.abilityDeck = shuffle(g, g.abilityDiscard.splice(0));
   return g.abilityDeck.shift() ?? null;
 }
 
-/** Ends sharing whose reason is gone. */
+/** Ends sharing whose reason is gone. Nobody has a class twice: whoever gets the card itself loses the shared one. */
 function unshare(g: Game, over: (s: NonNullable<ClassInst["shared"]>) => boolean = () => false) {
+  for (const p of g.players) p.classes = p.classes.filter((c) => !c.shared || !p.classes.some((x) => !x.shared && x.id === c.id));
   const inPlay = new Set(g.players.flatMap((p) => p.classes.map((c) => c.uid)));
   for (const p of g.players) p.classes = p.classes.filter((c) => !c.shared || !(over(c.shared) || (c.shared.until === "discard" && !inPlay.has(c.shared.by))));
 }
@@ -263,9 +274,13 @@ function moveClass(g: Game, c: ClassInst, to: number) {
   g.players[c.owner].classes = g.players[c.owner].classes.filter((x) => x !== c);
   c.owner = to;
   g.players[to].classes.push(c);
+  unshare(g);
 }
-const newClass = (g: Game, id: string, owner: number): ClassInst => ({ uid: ++g.uid, id, owner, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0 });
+export const newClass = (g: Game, id: string, owner: number): ClassInst => ({ uid: ++g.uid, id, owner, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0 });
+/** The classes of one player which another can share: their own cards, not what they share themselves, and nothing the other already has. */
+const shareable = (g: Game, from: number, to: number) => owned(g.players[from]).filter((c) => !g.players[to].classes.some((x) => x.id === c.id));
 function shareClass(g: Game, id: string, to: number, shared: NonNullable<ClassInst["shared"]>) {
+  if (g.players[to].classes.some((c) => c.id === id)) return;
   g.players[to].classes.push({ ...newClass(g, id, to), shared });
   float(g, to, "info", `Shares ${CLASSES[id].name}`);
 }
@@ -273,6 +288,7 @@ function shareClass(g: Game, id: string, to: number, shared: NonNullable<ClassIn
 function* gainClass(g: Game, seat: number, id: string): Gen {
   const c = newClass(g, id, seat);
   g.players[seat].classes.push(c);
+  unshare(g);
   say(g, `${name(g, seat)} gains ${CLASSES[id].name}.`);
   float(g, seat, "info", `+ ${CLASSES[id].name}`);
   if (!g.classesOn) c.pending = true;
@@ -293,8 +309,8 @@ function* gained(g: Game, c: ClassInst, late = false): Gen {
       yield* chooseOf(g, seat, seat, deck, 5);
     }
     if (c.id === "druid") {
-      const all = g.players.filter(alive).flatMap((p) => p.classes).filter((x) => x !== c);
-      const s = yield* pickClass(g, seat, "Druid: share 1 class of any player", all, () => byWorth(all)[0], { min: 0 });
+      const all = g.players.filter(alive).flatMap((p) => shareable(g, p.seat, seat));
+      const s = yield* pickClass(g, seat, "Druid: share 1 class of any player", all, () => byWorth(all, g, seat)[0], { min: 0 });
       if (s) {
         say(g, `${name(g, seat)} shares ${CLASSES[s.id].name} with Druid.`);
         shareClass(g, s.id, seat, { until: "discard", by: c.uid });
@@ -309,7 +325,7 @@ function* gained(g: Game, c: ClassInst, late = false): Gen {
 }
 function* drawClasses(g: Game, seat: number, upTo: number): Gen {
   while (g.players[seat].classes.length < upTo && alive(g.players[seat])) {
-    const id = takeClass(g);
+    const id = drawnClass(g, seat);
     if (!id) return;
     yield* gainClass(g, seat, id);
   }
@@ -322,12 +338,13 @@ function* draw(g: Game, seat: number, n = 1, why = ""): Gen {
     const thief = p.classes.find((c) => c.id === "thief" && active(g, c));
     const rich = g.players.filter((q) => q !== p && q.hand.length);
     if (thief && rich.length) {
-      const from = yield* pickPlayer(g, seat, "Thief: steal 1 ability card instead of drawing?", rich.map((q) => q.seat), (s) => s.find((x) => !sameTeam(g, x, seat)) ?? null, { min: 0 });
+      const from = yield* pickPlayer(g, seat, "Thief: steal 1 ability card instead of drawing?", rich.map((q) => q.seat), (s) => richest(g, seat, s), { min: 0 });
       if (from !== null) { steal(g, seat, from, "Thief"); continue; }
     }
     const card = takeAbility(g);
     if (!card) return;
     p.hand.push(card);
+    g.track?.push({ seat, id: card.id, how: "drawn" });
     say(g, `${name(g, seat)} draws 1 ability card${why ? ` (${why})` : ""}.`);
     say(g, `You drew ${ABILITIES[card.id].name}.`, seat);
     float(g, seat, "info", "+1 card");
@@ -362,7 +379,7 @@ function* discardAbility(g: Game, seat: number, title: string): Gen<boolean> {
   p.hand = p.hand.filter((c) => c !== card);
   if (has(g, seat, "mystic")) {
     const all = g.players.filter(alive).map((q) => q.seat);
-    const to = yield* pickPlayer(g, seat, `Mystic: put ${ABILITIES[card.id].name} in front of any player`, all, (s) => s.find((x) => isAlly(g, x, seat)) ?? seat);
+    const to = yield* pickPlayer(g, seat, `Mystic: put ${ABILITIES[card.id].name} in front of any player`, all, (s) => s.filter((x) => sameTeam(g, x, seat)).sort((a, b) => g.players[a].front.length - g.players[b].front.length || ((a - seat + SEATS - 1) % SEATS) - ((b - seat + SEATS - 1) % SEATS))[0]);
     g.players[to!].front.push(card);
     say(g, `Mystic: ${name(g, seat)} puts ${ABILITIES[card.id].name} in front of ${name(g, to!)}.`);
   } else {
@@ -382,7 +399,7 @@ function* chooseOf(g: Game, by: number, seat: number, deck: "class" | "ability",
     const ids: string[] = [];
     for (let i = 0; i < y; i++) { const c = takeClass(g); if (c) ids.push(c); }
     if (!ids.length) return;
-    const [keep] = yield* pick(g, by, `Choose 1 of ${ids.length}`, ids.map((id, i) => ({ id: String(i), label: CLASSES[id].name, cls: id })), () => [String(ids.indexOf([...ids].sort((a, b) => worth(b) - worth(a))[0]))]);
+    const [keep] = yield* pick(g, by, `Choose 1 of ${ids.length}`, ids.map((id, i) => ({ id: String(i), label: CLASSES[id].name, cls: id })), () => [String(ids.indexOf([...ids].sort((a, b) => worth(b) + fit(g, b, seat) - worth(a) - fit(g, a, seat))[0]))]);
     ids.forEach((id, i) => String(i) !== keep && g.classDiscard.unshift(id));
     yield* gainClass(g, seat, ids[Number(keep)]);
   } else {
@@ -505,7 +522,7 @@ function* deal(g: Game, from: number | null, to: number, base: number, why: stri
       if (c.id === "evoker") yield* draw(g, to, 1, "Evoker");
       if (c.id === "joker" && !c.shared && from !== null && from !== to) {
         const theirs = owned(g.players[from]);
-        const swap = yield* pickClass(g, to, `Joker: swap this class for 1 class from ${name(g, from)}`, theirs, () => byWorth(theirs)[0]);
+        const swap = yield* pickClass(g, to, `Joker: swap this class for 1 class from ${name(g, from)}`, theirs, () => byWorth(theirs, g, to)[0]);
         if (swap) { moveClass(g, c, from); moveClass(g, swap, to); say(g, `Joker: ${p.name} swaps Joker for ${name(g, from)}'s ${CLASSES[swap.id].name}.`); }
       }
       if (c.id === "death-knight" && lost >= 3) {
@@ -593,7 +610,7 @@ function* revive(g: Game, to: number, why: string): Gen {
 function* mayRevive(g: Game, c: ClassInst, why: string): Gen {
   const seats = revivable(g);
   if (!seats.length) return;
-  const t = yield* pickPlayer(g, c.owner, `${why}: revive a player`, seats, (s) => s.find((x) => sameTeam(g, x, c.owner)) ?? null, { min: 0 });
+  const t = yield* pickPlayer(g, c.owner, `${why}: revive a player`, seats, (s) => reviveTarget(g, c.owner, s), { min: 0 });
   if (t !== null) yield* revive(g, t, why);
 }
 
@@ -626,7 +643,7 @@ function canPlay(g: Game, id: string, me: number, safe: boolean): boolean {
     case "merge": return p.classes.length < 4 && allies.some((q) => q.classes.length > 1 && owned(q).length);
     case "demote": return swappable(g).length > 0;
     case "generosity": return owned(p).length > 0 && allies.length > 0;
-    case "symbiosis": return p.classes.length > 0 && allies.some((q) => q.classes.length);
+    case "symbiosis": return allies.some((q) => shareable(g, p.seat, q.seat).length + shareable(g, q.seat, p.seat).length);
   }
   return true;
 }
@@ -650,6 +667,8 @@ function* playCard(g: Game, a: Answer, safe: boolean): Gen {
   if (!ok.as.includes(me)) return;
   const p = g.players[by];
   const card = p.hand.find((c) => c.uid === ok.uid)!;
+  g.track?.push({ seat: by, id: card.id, how: "played" });
+  g.usedTurn.push(`play${by}`);
   p.hand = p.hand.filter((c) => c !== card);
   g.shown = { n: ++g.n, seat: by, ability: card.id, copy: card.copy, as: me === by ? undefined : me };
   say(g, `${p.name} plays ${ABILITIES[card.id].name}${me === by ? "" : ` as if ${name(g, me)} played it`}.`);
@@ -661,7 +680,7 @@ function* playCard(g: Game, a: Answer, safe: boolean): Gen {
   g.moment = { k: "none" };
   for (const c of working(g)) {
     if (c.id === "priest" && c.owner === me) {
-      const t = yield* pickPlayer(g, me, "Priest: heal any player 1", living(g), (s) => neediest(g, me, s), { min: 0 });
+      const t = yield* pickPlayer(g, me, "Priest: heal any player 1", living(g), (s) => healTarget(g, me, s, 1), { min: 0 });
       if (t !== null) yield* heal(g, me, t, 1, "Priest");
     }
     if (c.id === "hunter" && isAlly(g, c.owner, me)) {
@@ -680,12 +699,12 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
   switch (id) {
     case "shield": reduceHit.get(g)?.(5, "Shield"); return;
     case "heal": {
-      const t = yield* pickPlayer(g, by, "Heal: restore 5 health to a player", living(g), (s) => neediest(g, by, s));
+      const t = yield* pickPlayer(g, by, "Heal: restore 5 health to a player", living(g), (s) => healTarget(g, by, s, 5));
       if (t !== null) yield* heal(g, me, t, 5, label);
       return;
     }
     case "stealth": {
-      const t = yield* pickPlayer(g, by, "Stealth: make a player untargetable", living(g), (s) => neediest(g, by, s));
+      const t = yield* pickPlayer(g, by, "Stealth: make a player untargetable", living(g), (s) => stealthTarget(g, by, s));
       if (t !== null) { g.players[t].untargetable = true; say(g, `${name(g, t)} is untargetable for the rest of this round.`); float(g, t, "info", "Untargetable"); }
       return;
     }
@@ -694,7 +713,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       const free = freeIdx(r);
       const flip = id === "assist";
       const loose = free.filter((i) => r.kind === "damage" && !isMatch(g, r, r.dice[i].v));
-      const bot = () => (flip ? [loose.find((i) => isMatch(g, r, 7 - r.dice[i].v)) ?? free[0]] : loose.length ? loose.slice(0, 3) : free.slice(0, 1)).map(String);
+      const bot = () => (flip ? [loose.find((i) => isMatch(g, r, 7 - r.dice[i].v)) ?? free[0]] : r.kind === "attack" ? attackDice(g, r.seat, true).reroll.dice : loose.length ? loose.slice(0, 3) : free.slice(0, 1)).map(String);
       const d = yield* pick(g, by, flip ? "Assist: flip a die" : "Luck: reroll up to 3 free dice", free.map((i) => ({ id: String(i), label: `Die ${r.dice[i].v}`, die: i })), bot, { max: flip ? 1 : 3 });
       if (flip) flipDice(g, r, d.map(Number), label);
       else yield* reroll(g, r, d.map(Number), label);
@@ -714,7 +733,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     }
     case "steal": {
       const rich = g.players.filter((q) => q.seat !== me && q.hand.length).map((q) => q.seat);
-      const t = yield* pickPlayer(g, by, "Steal: a random ability card from a player", rich, (s) => s.find((x) => !sameTeam(g, x, by)) ?? s[0]);
+      const t = yield* pickPlayer(g, by, "Steal: a random ability card from a player", rich, (s) => richest(g, by, s) ?? s[0]);
       if (t !== null) steal(g, me, t, label);
       return;
     }
@@ -724,7 +743,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       return;
     }
     case "revive": {
-      const t = yield* pickPlayer(g, by, "Revive a player", revivable(g), (s) => s.find((x) => sameTeam(g, x, by)) ?? s[0]);
+      const t = yield* pickPlayer(g, by, "Revive a player", revivable(g), (s) => reviveTarget(g, by, s) ?? s[0]);
       if (t !== null) { yield* revive(g, t, label); yield* heal(g, me, t, 5, label); }
       return;
     }
@@ -736,7 +755,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     }
     case "triple-class": yield* drawClasses(g, me, 3); return;
     case "level-up": {
-      const c = takeClass(g);
+      const c = drawnClass(g, me);
       if (c) yield* gainClass(g, me, c);
       yield* draw(g, me, 1, label);
       return;
@@ -750,23 +769,23 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     }
     case "demote": {
       const t = yield* pickPlayer(g, by, "Demote: discard one class from any player", swappable(g).map((q) => q.seat), (s) => {
-        const best = byWorth(s.filter((x) => !sameTeam(g, x, by)).flatMap((x) => owned(g.players[x])))[0];
+        const best = byWorth(s.filter((x) => !sameTeam(g, x, by)).flatMap((x) => owned(g.players[x])), g)[0];
         return best?.owner ?? s[0];
       });
       if (t === null) return;
-      const c = yield* pickClass(g, by, `Demote: which class of ${name(g, t)}?`, owned(g.players[t]), () => byWorth(owned(g.players[t]))[0]);
+      const c = yield* pickClass(g, by, `Demote: which class of ${name(g, t)}?`, owned(g.players[t]), () => byWorth(owned(g.players[t]), g)[0]);
       if (c) { discardClass(g, c); say(g, `${CLASSES[c.id].name} of ${name(g, t)} is discarded.`); float(g, t, "info", `− ${CLASSES[c.id].name}`); }
       return;
     }
     case "mind-games": {
       const all = swappable(g).map((q) => q.seat);
-      const foe = byWorth(all.filter((s) => !sameTeam(g, s, by)).flatMap((s) => owned(g.players[s])))[0]?.owner ?? all[0];
-      const a = yield* pickPlayer(g, by, "Mind-games: the first player", all, () => foe);
+      const foe = byWorth(all.filter((s) => !sameTeam(g, s, by)).flatMap((s) => owned(g.players[s])), g)[0]?.owner ?? all[0];
+      const a = yield* pickPlayer(g, by, "Mind-games: the first player", all, (s) => (s.includes(foe) ? foe : by));
       if (a === null) return;
-      const ca = yield* pickClass(g, by, `Mind-games: which class of ${name(g, a)}?`, owned(g.players[a]), () => byWorth(owned(g.players[a]))[0]);
+      const ca = yield* pickClass(g, by, `Mind-games: which class of ${name(g, a)}?`, owned(g.players[a]), () => byWorth(owned(g.players[a]), g)[0]);
       const b = yield* pickPlayer(g, by, "Mind-games: swap it with which player?", all.filter((s) => s !== a), (s) => (s.includes(by) ? by : s.find((x) => sameTeam(g, x, by)) ?? s[0]));
       if (b === null || !ca) return;
-      const cb = yield* pickClass(g, by, `Mind-games: which class of ${name(g, b)}?`, owned(g.players[b]), () => byWorth(owned(g.players[b])).at(-1));
+      const cb = yield* pickClass(g, by, `Mind-games: which class of ${name(g, b)}?`, owned(g.players[b]), () => byWorth(owned(g.players[b]), g).at(-1));
       if (!cb) return;
       moveClass(g, ca, b);
       moveClass(g, cb, a);
@@ -776,29 +795,29 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     case "merge":
       for (let first = true; p.classes.length < 4; first = false) {
         const from = allies().filter((q) => q.classes.length > 1).flatMap(owned);
-        const best = () => byWorth(from.filter((c) => g.players[c.owner].classes.length > 2))[0];
-        const c = yield* pickClass(g, by, "Merge: steal a class from an ally", from, () => best() ?? (first ? byWorth(from)[0] : undefined), { min: first ? 1 : 0 });
+        const best = () => mergeable(g, me, from) ?? byWorth(from.filter((c) => g.players[c.owner].classes.length > 2), g, me)[0];
+        const c = yield* pickClass(g, by, "Merge: steal a class from an ally", from, () => best() ?? (first ? byWorth(from, g, me)[0] : undefined), { min: first ? 1 : 0 });
         if (!c) return;
         say(g, `${name(g, me)} steals ${CLASSES[c.id].name} from ${name(g, c.owner)}.`);
         moveClass(g, c, me);
       }
       return;
     case "generosity": {
-      const c = yield* pickClass(g, by, "Generosity: give one of your classes", owned(p), () => byWorth(owned(p)).at(-1));
+      const c = yield* pickClass(g, by, "Generosity: give one of your classes", owned(p), () => byWorth(owned(p), g).at(-1));
       const t = yield* pickPlayer(g, by, "Generosity: to which ally?", allies().map((q) => q.seat), (s) => [...s].sort((x, y) => g.players[x].classes.length - g.players[y].classes.length)[0]);
       if (c && t !== null) { moveClass(g, c, t); say(g, `${name(g, me)} gives ${CLASSES[c.id].name} to ${name(g, t)}.`); }
       yield* draw(g, me, 1, label);
       return;
     }
     case "symbiosis": {
-      const t = yield* pickPlayer(g, by, "Symbiosis: with which ally?", allies().filter((q) => q.classes.length).map((q) => q.seat), (s) => byWorth(s.flatMap((x) => g.players[x].classes))[0].owner);
+      const both = (q: number) => shareable(g, q, me).length + shareable(g, me, q).length;
+      const t = yield* pickPlayer(g, by, "Symbiosis: with which ally?", allies().filter((q) => both(q.seat)).map((q) => q.seat), (s) => byWorth(s.flatMap((x) => shareable(g, x, me)), g, me)[0]?.owner ?? s[0]);
       if (t === null) return;
-      const theirs = yield* pickClass(g, by, `Symbiosis: share which class of ${name(g, t)}?`, g.players[t].classes, () => byWorth(g.players[t].classes)[0]);
-      const mine = yield* pickClass(g, by, `Symbiosis: which class does ${name(g, t)} share?`, p.classes, () => byWorth(p.classes)[0]);
-      if (!theirs || !mine) return;
-      shareClass(g, theirs.id, me, { until: "card", by: me });
-      shareClass(g, mine.id, t, { until: "card", by: me });
-      say(g, `${name(g, me)} and ${name(g, t)} share ${CLASSES[theirs.id].name} and ${CLASSES[mine.id].name}.`);
+      const from = shareable(g, t, me), to = shareable(g, me, t);
+      const theirs = yield* pickClass(g, by, `Symbiosis: share which class of ${name(g, t)}?`, from, () => byWorth(from, g, me)[0]);
+      const mine = yield* pickClass(g, by, `Symbiosis: which class does ${name(g, t)} share?`, to, () => byWorth(to, g, t)[0]);
+      if (theirs) { shareClass(g, theirs.id, me, { until: "card", by: me }); say(g, `${name(g, me)} shares ${CLASSES[theirs.id].name} from ${name(g, t)}.`); }
+      if (mine) { shareClass(g, mine.id, t, { until: "card", by: me }); say(g, `${name(g, t)} shares ${CLASSES[mine.id].name} from ${name(g, me)}.`); }
     }
   }
 }
@@ -876,9 +895,9 @@ function* attack(g: Game, seat: number): Gen {
           kind: "act", seats: [seat], safe: true, acts, title: "Attack roll",
           text: min > 1 ? `Set aside at least ${min} dice.` : "Set aside at least 1 die.",
           bot: () => {
-            const low = freeIdx(r).filter((i) => r.dice[i].v <= 3);
-            if (acts.length > 1 && r.throws >= 2 && low.length >= 2 && low.length === free && me.hp > 12) return { seat, act: "warlock", dice: low.slice(0, 3) };
-            return { seat, act: "set", dice: attackDice(g, seat) };
+            const best = attackDice(g, seat, acts.length > 1);
+            if (acts.length > 1 && best.reroll.gain > warlockCost(g, seat)) return { seat, act: "warlock", dice: best.reroll.dice };
+            return botPlay(g, seat, playable(g, seat, false)) ?? { seat, act: "set", dice: best.dice };
           },
         };
       });
@@ -899,7 +918,7 @@ function* attack(g: Game, seat: number): Gen {
   yield* beat(g, 900);
   g.moment = { k: "score", seat };
   yield* window(g, () => `${me.name} has an attack-score of ${r.score}`, () => working(g, "elf").filter((c) => sameTeam(g, c.owner, seat) && !g.usedRound.includes(`${c.uid}`)).flatMap((c) => [1, 2].map((n) => ({
-    id: `elf${c.uid}-${n}`, seat: c.owner, label: `Elf: reduce it by ${n}`, min: 0, max: 0, bot: () => false,
+    id: `elf${c.uid}-${n}`, seat: c.owner, label: `Elf: reduce it by ${n}`, min: 0, max: 0, bot: () => scoreCut(g, seat, r.score!) === n,
     run: function* (): Gen { g.usedRound.push(`${c.uid}`); r.score! = Math.max(0, r.score! - n); say(g, `Elf: the attack-score is now ${r.score}.`); },
   }))));
   g.moment = { k: "none" };
@@ -1030,7 +1049,7 @@ function* turnStart(g: Game, seat: number): Gen {
   unshare(g, (s) => s.until === "turn" && s.by === seat);
   if (g.classesOn) {
     const off = me.classes.filter((c) => c.inactive);
-    const c = yield* pickClass(g, seat, "You may reactivate one inactive class", off, () => byWorth(off)[0], { min: 0 });
+    const c = yield* pickClass(g, seat, "You may reactivate one inactive class", off, () => byWorth(off, g)[0], { min: 0 });
     if (c) { c.inactive = false; say(g, `${me.name} reactivates ${CLASSES[c.id].name}.`); }
   }
   if (me.front.length) {
@@ -1064,7 +1083,7 @@ function* turnEnd(g: Game, seat: number): Gen {
     if (c.owner !== seat || !active(g, c)) continue;
     const mates = g.players.filter((p) => isAlly(g, p.seat, seat) && alive(p));
     if (c.id === "paladin") {
-      const t = yield* pickPlayer(g, seat, `Paladin: heal any player ${2 + c.permHeal}`, living(g), (s) => neediest(g, seat, s), { min: 0 });
+      const t = yield* pickPlayer(g, seat, `Paladin: heal any player ${2 + c.permHeal}`, living(g), (s) => healTarget(g, seat, s, 2 + c.permHeal), { min: 0 });
       if (t !== null) yield* heal(g, seat, t, 2, "Paladin");
     }
     if (c.id === "priest") yield* mayRevive(g, c, "Priest");
@@ -1075,19 +1094,18 @@ function* turnEnd(g: Game, seat: number): Gen {
     }
     if (c.id === "werewolf") {
       const mine = owned(me);
-      const bad = byWorth(mine).at(-1);
-      const x = yield* pickClass(g, seat, "Werewolf: replace 1 class", mine, () => (bad && worth(bad.id) + bad.perm < 5 ? bad : undefined), { min: 0 });
-      if (x) { discardClass(g, x); say(g, `Werewolf: ${me.name} replaces ${CLASSES[x.id].name}.`); const id = takeClass(g); if (id) yield* gainClass(g, seat, id); }
+      const x = yield* pickClass(g, seat, "Werewolf: replace 1 class", mine, () => replaceable(g, seat), { min: 0 });
+      if (x) { discardClass(g, x); say(g, `Werewolf: ${me.name} replaces ${CLASSES[x.id].name}.`); const id = drawnClass(g, seat); if (id) yield* gainClass(g, seat, id); }
     }
     if (c.id === "enchanter") {
-      const mine = me.classes.filter((x) => x !== c);
-      const x = mates.length ? yield* pickClass(g, seat, "Enchanter: players on your team share 1 of your other classes", mine, () => byWorth(mine)[0], { min: 0 }) : null;
+      const mine = owned(me).filter((x) => x !== c && mates.some((p) => shareable(g, seat, p.seat).includes(x)));
+      const x = mates.length ? yield* pickClass(g, seat, "Enchanter: players on your team share 1 of your other classes", mine, () => (sharingHurts(g) ? undefined : byShared(mine)[0]), { min: 0 }) : null;
       if (x) { mates.forEach((p) => shareClass(g, x.id, p.seat, { until: "turn", by: seat })); say(g, `Enchanter: ${me.name}'s team shares ${CLASSES[x.id].name}.`); yield* beat(g, 600); }
     }
     if (c.id === "pirate") {
       const theirs = mates.flatMap(owned), mine = owned(me);
-      const give = byWorth(mine).at(-1), take = byWorth(theirs)[0];
-      const x = mine.length ? yield* pickClass(g, seat, "Pirate: swap for which class of a player on your team?", theirs, () => (give && take && worth(take.id) > worth(give.id) + 2 ? take : undefined), { min: 0 }) : null;
+      const give = byWorth(mine, g).at(-1), take = byWorth(theirs, g, seat)[0];
+      const x = mine.length ? yield* pickClass(g, seat, "Pirate: swap for which class of a player on your team?", theirs, () => (give && take && worth(take.id) + fit(g, take.id, seat, give.uid) > worth(give.id) + fit(g, give.id, seat) + 2 ? take : undefined), { min: 0 }) : null;
       const y = x ? yield* pickClass(g, seat, "Pirate: which class do you give?", mine, () => give) : null;
       if (x && y) { const to = x.owner; moveClass(g, x, seat); moveClass(g, y, to); say(g, `Pirate: ${me.name} swaps ${CLASSES[y.id].name} for ${name(g, to)}'s ${CLASSES[x.id].name}.`); }
     }
@@ -1111,7 +1129,7 @@ function* turnEnd(g: Game, seat: number): Gen {
   while (alive(me) && me.hand.length > handLimit(g, seat)) yield* discardAbility(g, seat, `Hand-limit ${handLimit(g, seat)}: discard an ability card`);
   while (alive(me) && owned(me).length > classLimit(g, seat)) {
     const mine = owned(me);
-    const c = yield* pickClass(g, seat, "Class-limit 2: discard a class", mine, () => byWorth(mine).at(-1));
+    const c = yield* pickClass(g, seat, "Class-limit 2: discard a class", mine, () => byWorth(mine, g).at(-1));
     if (!c) return;
     discardClass(g, c);
     say(g, `${me.name} discards ${CLASSES[c.id].name}.`);
@@ -1120,7 +1138,7 @@ function* turnEnd(g: Game, seat: number): Gen {
 
 function* turn(g: Game, seat: number): Gen {
   const me = g.players[seat];
-  if (!alive(me)) return;
+  if (!alive(me)) return unshare(g, (s) => s.until === "turn" && s.by === seat);
   g.turn = seat;
   g.usedTurn = [];
   g.roll = null;
@@ -1145,7 +1163,7 @@ function* turn(g: Game, seat: number): Gen {
     if (a.act === "zombie") {
       g.usedTurn.push("zombie");
       g.moment = { k: "none" };
-      if (yield* discardAbility(g, seat, "Zombie: discard 1 ability card")) { const id = takeClass(g); if (id) yield* gainClass(g, seat, id); }
+      if (yield* discardAbility(g, seat, "Zombie: discard 1 ability card")) { const id = drawnClass(g, seat); if (id) yield* gainClass(g, seat, id); }
       continue;
     }
     if (g.round) {
@@ -1198,7 +1216,7 @@ export function* play(g: Game): Gen {
   for (const seat of order) {
     g.turn = seat;
     const open = g.piles.flatMap((x, i) => (x.taken === null ? [i] : []));
-    const value = (i: number) => pileWorth(g.piles[i].cls, g.piles[i].ability.id);
+    const value = (i: number) => pileWorth(g.piles[i].cls, g.piles[i].ability.id) + fitPoints(g, g.piles[i].cls, seat);
     const [i] = yield* pick(g, seat, "Choose one pile", open.map((x) => ({ id: String(x), label: CLASSES[g.piles[x].cls].name, cls: g.piles[x].cls, ability: g.piles[x].ability.id })), () => [String([...open].sort((a, b) => value(b) - value(a))[0])]);
     const pile = g.piles[Number(i)];
     const p = g.players[seat];
