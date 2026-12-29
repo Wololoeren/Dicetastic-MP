@@ -4,7 +4,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 const DATA = new URL("../../Dicetastic/prototype/Data/", import.meta.url);
 
 /** Decided for this game: card, original words, new words. See docs/RULINGS.md. */
-const CHANGED = [["Sergeant", "with 6, 5 or 4 dice", "with 6 dice"]];
+const CHANGED = [
+  ["Sergeant", "with 6, 5 or 4 dice", "with 6 dice"],
+  ["Monster", "any player who have a shared class", "any enemy player who has a shared class"],
+  ["Demon", "Draw 1 ability card when any player dies", "Draw 3 ability cards when any player dies"],
+  ["Merge", "Steal classes from allies you may not take their last class and you may not take so you have more than 4.", "Take all classes from one ally. That ally then draws that many new classes."],
+  ["Stealth", "Make a player untargetable for the rest of this round.", "Choose a player on your team. Everybody who has that player as main target has the next living player of your team clockwise as main target from now on."],
+  ["Luck", "up to 3 free dice", "all free dice"],
+  ["Scope", "main target from now on.", "main target from now on. Deal 3 damage to that player."],
+];
 const change = (name, text) => CHANGED.filter(([card]) => card === name).reduce((t, [, from, to]) => {
   if (!t.includes(from)) throw new Error(`${name} no longer says "${from}"`);
   return t.replace(from, to);

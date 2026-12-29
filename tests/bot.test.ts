@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { attackDice, byWorth, damageAct, fitPoints, healTarget, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost } from "@/game/bot";
+import { attackDice, byWorth, damageAct, fitPoints, healTarget, mergeTarget, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost } from "@/game/bot";
 import { newGame } from "@/game/engine";
 import type { Game, Roll } from "@/game/types";
 import { NAMES } from "./sim";
@@ -60,13 +60,18 @@ test("Werewolf improves other classes before giving up itself", () => {
   expect(replaceable(table({ 0: ["werewolf", "demon"] }), 0)?.id).toBe("demon");
   expect(replaceable(table({ 0: ["werewolf", "shaman"] }), 0)?.id).toBe("werewolf");
 });
-test("nothing is shared while a Monster would hit whoever shares", () => {
-  expect(sharingHurts(table({ 4: ["monster"] }))).toBe(true); expect(sharingHurts(table({ 4: ["mage"] }))).toBe(false);
+test("nothing is shared while an enemy Monster would hit whoever shares", () => {
+  expect(sharingHurts(table({ 1: ["monster"] }), 0)).toBe(true); expect(sharingHurts(table({ 4: ["monster"] }), 0)).toBe(false);
 });
-test("Stealth hides the hurt ally whom an enemy is about to attack", () => {
+test("Stealth hides the hurt player whom enemies aim at", () => {
   const g = table();
-  g.starter = g.turn = 0; g.players[2].hp = 6;
-  expect(stealthTarget(g, 0, [0, 1, 2, 3, 4, 5])).toBe(2);
+  g.players[2].hp = 6; g.players[4].hp = 26;
+  expect(stealthTarget(g, [0, 2, 4])).toBe(2);
+  g.players[1].target = 4; // Nobody aims at 2 any more.
+  expect(stealthTarget(g, [0, 4])).toBe(4);
+});
+test("Merge takes the ally with the most classes", () => {
+  expect(mergeTarget(table({ 2: ["mage"], 4: ["rogue", "bard"] }), [2, 4])).toBe(4);
 });
 test("Medusa and Ranger use dice that would not count", () => {
   const g = table({ 0: ["medusa", "ranger"] });

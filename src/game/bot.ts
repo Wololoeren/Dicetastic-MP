@@ -1,5 +1,5 @@
 /** What a bot would do. It only ever looks at what its own seat may know. */
-import { active, alive, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, validAct } from "./engine";
+import { active, alive, classLimit, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, standIn, validAct } from "./engine";
 import measuredFits from "./fits.json";
 import { pairAt, type Fits } from "./pairs";
 import measured from "./stats.json";
@@ -43,16 +43,10 @@ export function byWorth(cs: ClassInst[], g: Game, to?: number) {
 export const pileWorth = (cls: string, ability: string) => (by.startClasses[cls] ?? 0) + (by.startAbilities[ability] ?? 0);
 
 const foes = (g: Game, seat: number) => g.players.filter((p) => alive(p) && p.team !== g.players[seat].team);
-/** The enemies a card can be aimed at: an untargetable one cannot, because yourself is always valid. */
-const reachable = (g: Game, seat: number) => foes(g, seat).filter((p) => !p.untargetable);
 /** The enemy closest to dying, among the offered seats. Null if they offer no enemy: better nobody than an ally. */
 export function weakest(g: Game, seat: number, seats: number[]): number | null {
   const f = foes(g, seat).filter((p) => seats.includes(p.seat)).sort((a, b) => a.hp - b.hp);
   return f[0]?.seat ?? null;
-}
-export function neediest(g: Game, seat: number, seats: number[]): number {
-  const mine = seats.map((s) => g.players[s]).filter((p) => p.team === g.players[seat].team);
-  return (mine.sort((a, b) => (a.max - a.hp > 0 ? a.hp : 99) - (b.max - b.hp > 0 ? b.hp : 99))[0] ?? g.players[seats[0]]).seat;
 }
 
 /* ---- the attack roll: exact best play by dynamic programming ---- */
@@ -214,6 +208,16 @@ export function attackDice(g: Game, seat: number, mayReroll = false): { dice: nu
   }
   return { dice: free.slice(0, now.k), reroll };
 }
+/** What rerolling all free dice brings the player who rolls. */
+function rerollAll(g: Game): number {
+  const roll = g.roll!, seat = roll.seat, faces = freeIdx(roll).map((i) => roll.dice[i].v);
+  if (roll.kind === "attack") {
+    const { byRank, choose } = attackPlan(g, seat);
+    return THROWS[faces.length].reduce((t, { top, p }) => t + p * choose(byRank(top), roll.sum).v, 0) - choose(byRank(faces), roll.sum).v;
+  }
+  const hit = hitting(g, seat), more = hit.more(roll.tn), h = faces.filter((v) => isMatch(g, roll, v)).length;
+  return (more[faces.length] - (h ? h + more[faces.length - h] : 0)) * (hit.times * (roll.tn + hit.human) + hit.next);
+}
 /** What Warlock's 2 self-inflicted damage costs this player. */
 export function warlockCost(g: Game, seat: number): number {
   const n = 2 + anywhere(g, "imp");
@@ -293,22 +297,20 @@ export function reviveTarget(g: Game, seat: number, seats: number[]): number | n
 }
 /** Whom to steal a card from: the enemy with the most. */
 export const richest = (g: Game, seat: number, seats: number[]) => seats.filter((s) => g.players[s].team !== g.players[seat].team).sort((a, b) => g.players[b].hand.length - g.players[a].hand.length)[0] ?? null;
-/** The ally who needs the protection of being untargetable most: hurt, and in reach of enemies who still have a turn this round. */
-function threatened(g: Game, seat: number): number | null {
-  const later = foes(g, seat).filter((p) => (p.seat - g.starter + 6) % 6 > (g.turn - g.starter + 6) % 6);
-  const risk = (s: number) => later.filter((p) => mainTarget(g, p.seat) === s).length * (30 - Math.min(29, g.players[s].hp));
-  const mine = g.players.filter((p) => alive(p) && !p.untargetable && p.team === g.players[seat].team && p.hp <= 18).map((p) => p.seat).sort((a, b) => risk(b) - risk(a));
-  return mine.length && risk(mine[0]) > 0 ? mine[0] : null;
+/** What it brings to hide this player: every enemy who aims at them turns to the next one, who had better be healthier. */
+function hiding(g: Game, seat: number): number {
+  const next = standIn(g, seat);
+  return next === null ? 0 : (g.players[next].hp - g.players[seat].hp) * foes(g, seat).filter((p) => mainTarget(g, p.seat) === seat).length;
 }
-export const stealthTarget = (g: Game, seat: number, seats: number[]) => threatened(g, seat) ?? neediest(g, seat, seats);
+export const stealthTarget = (g: Game, seats: number[]) => [...seats].sort((a, b) => hiding(g, b) - hiding(g, a))[0];
 /** Classes which work again for everybody who shares them, and those which hurt or do nothing when shared. */
 const SHARED: Record<string, number> = {
   fishkin: 4, shaman: 3, tinker: 4, rogue: 3, human: 3, sergeant: 3, general: 3, mentor: 2, zombie: 3, barbarian: 2,
-  emo: -9, monster: -9, goblin: -4, werewolf: -4, joker: -2, orc: -2, "beast-master": -1, enchanter: -9,
+  emo: -9, monster: -3, goblin: -4, werewolf: -4, joker: -2, orc: -2, "beast-master": -1, enchanter: -9,
 };
 export const byShared = (cs: ClassInst[]) => [...cs].sort((a, b) => worth(b.id) + (SHARED[b.id] ?? 0) - worth(a.id) - (SHARED[a.id] ?? 0));
-/** Monster hits everybody who shares a class, allies too. */
-export const sharingHurts = (g: Game) => anywhere(g, "monster") > 0;
+/** An enemy Monster hits everybody who shares a class. */
+export const sharingHurts = (g: Game, seat: number) => foes(g, seat).some((p) => own(g, p.seat, "monster"));
 /** Which class Werewolf replaces: anything below what a new class is worth on average. Itself only when it has nothing left to improve. */
 export function replaceable(g: Game, seat: number): ClassInst | undefined {
   const mine = g.players[seat].classes.filter((c) => !c.shared);
@@ -316,8 +318,9 @@ export function replaceable(g: Game, seat: number): ClassInst | undefined {
   if (bad && instWorth(bad) + fit(g, bad.id, seat) < 5.7) return bad;
   return mine.find((c) => c.id === "werewolf");
 }
-/** Merge is for saving the classes of an ally who is about to die. */
-export const mergeable = (g: Game, me: number, from: ClassInst[]) => byWorth(from.filter((c) => g.players[c.owner].hp <= 10 && g.players[me].hp > g.players[c.owner].hp + 5), g, me)[0];
+const cards = (g: Game, seat: number) => g.players[seat].classes.filter((c) => !c.shared).length;
+/** Merge gives the team as many new classes as the ally has. With equal numbers, the classes of a hurt ally are safer elsewhere. */
+export const mergeTarget = (g: Game, seats: number[]) => [...seats].sort((a, b) => cards(g, b) - cards(g, a) || g.players[a].hp - g.players[b].hp)[0];
 
 /* ---- ability cards ---- */
 
@@ -344,28 +347,25 @@ export function botPlay(g: Game, seat: number, plays: Play[]): Answer | null {
       case "curse": return !mine(roll!.seat) && roll!.count >= 2;
       case "critical-hit": return mine(roll!.seat) && roll!.sum >= 6 && !wins();
       case "dagger": return mine(roll!.seat) && roll!.score! >= 27;
-      case "luck": return m.k === "throw" && mine(roll!.seat) && (m.kind === "damage" ? damageReroll(g, roll!.seat) : attackDice(g, roll!.seat, true).reroll).gain > 3;
+      case "luck": return m.k === "throw" && (mine(roll!.seat) ? 1 : -1) * rerollAll(g) > 3;
       case "assist": return m.k === "throw" && m.kind === "damage" && freeIdx(roll!).some((i) => !isMatch(g, roll!, roll!.dice[i].v) && isMatch(g, roll!, 7 - roll!.dice[i].v)) && assistGain(g, roll!.seat) >= 8;
       case "supercharged": return roll!.tn <= 3;
       case "steal": return true;
-      case "backstab": return reachable(g, seat).length > 0;
-      case "stealth": return free && threatened(g, seat) !== null;
+      case "backstab": return true;
+      case "stealth": return free && [me, ...allies].some((p) => p.hp <= 15 && hiding(g, p.seat) >= 6);
       case "revive": return free && g.players.some((p) => mine(p.seat) && (!alive(p) || (own(g, p.seat, "angel") > 0 && p.max - p.hp >= 10)));
       case "dual-class": return free && [me, ...allies].some((p) => p.classes.length < 2);
       case "triple-class": case "level-up": case "trio": case "treasure-map": return free;
-      case "scope": {
-        const t = weakest(g, seat, reachable(g, seat).map((p) => p.seat));
-        return free && t !== null && t !== mainTarget(g, seat);
-      }
-      case "demote": return free && reachable(g, seat).some((p) => p.classes.some((c) => !c.shared && instWorth(c) >= 6));
+      case "scope": return free && foes(g, seat).length > 0;
+      case "demote": return free && foes(g, seat).some((p) => p.classes.some((c) => !c.shared && instWorth(c) >= 6));
       case "mind-games": {
-        const take = byWorth(reachable(g, seat).flatMap((p) => p.classes.filter((c) => !c.shared)), g)[0];
+        const take = byWorth(foes(g, seat).flatMap((p) => p.classes.filter((c) => !c.shared)), g)[0];
         const give = byWorth(me.classes.filter((c) => !c.shared), g).at(-1);
         return free && !!take && !!give && instWorth(take) + fit(g, take.id, seat, give.uid) > instWorth(give) + fit(g, give.id, seat);
       }
-      case "merge": return free && (allies.some((p) => p.classes.length >= 3) || !!mergeable(g, seat, allies.filter((p) => p.classes.length > 1).flatMap((p) => p.classes.filter((c) => !c.shared))));
+      case "merge": return free && allies.some((p) => cards(g, p.seat) >= 2 && me.classes.length + cards(g, p.seat) <= classLimit(g, seat));
       case "generosity": return free && allies.length > 0;
-      case "symbiosis": return free && !sharingHurts(g);
+      case "symbiosis": return free && !sharingHurts(g, seat);
       default: return false;
     }
   };

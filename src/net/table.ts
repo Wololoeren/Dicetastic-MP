@@ -1,6 +1,6 @@
 /** Runs one game on the host: clocks, bots, hidden information and saving. Knows nothing about the network. */
 import { newGame, play } from "@/game/engine";
-import type { AbilityInst, Answer, AskData, Game, Gen, Play, Player, Step } from "@/game/types";
+import type { AbilityInst, Answer, AskData, Game, Gen, LogLine, Play, Player, Step } from "@/game/types";
 
 export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[] }
 /** Seconds to respond to an event, and to take a decision of your own. 0 is no limit. */
@@ -8,7 +8,7 @@ export interface Options { react: number; think: number }
 export const DEFAULT_OPTIONS: Options = { react: 10, think: 90 };
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][] }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 5;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
@@ -156,8 +156,10 @@ export class Table {
   }
   stop() { this.timers.forEach(clearTimeout); this.timers = []; this.it = null; this.step = null; }
 
+  /** The whole log, as far as this seat may see it. A view only carries the end of it. */
+  story(you: number): LogLine[] { return this.g?.log.filter((l) => l.only === undefined || l.only === you) ?? []; }
   view(you: number): View {
-    const { players, classDeck, abilityDeck, log, ...rest } = this.g!;
+    const { players, classDeck, abilityDeck, ...rest } = this.g!;
     const g = { ...rest } as Partial<Game>;
     delete g.rng; delete g.force; delete g.usedTurn; delete g.usedRound;
     const ask = this.step?.t === "ask" ? this.step.ask : null;
@@ -170,7 +172,7 @@ export class Table {
         // Until everyone has passed, the reveal of who holds what stays with its owner.
         players: players.map((p) => ({ ...p, hand: p.seat === you ? p.hand : null, cards: p.hand.length })),
         classLeft: classDeck.length, abilityLeft: abilityDeck.length,
-        log: log.filter((l) => l.only === undefined || l.only === you).slice(-120),
+        log: this.story(you).slice(-120),
       },
       ask: ask && mine ? { id: ask.id, group: ask.group, seats: [you], kind: ask.kind, title: ask.title, text: ask.text, options: ask.options, min: ask.min, max: ask.max, ordered: ask.ordered, acts: ask.acts.filter((a) => a.seat === undefined || a.seat === you), plays, safe: ask.safe, auto: ask.auto } : null,
       plays,

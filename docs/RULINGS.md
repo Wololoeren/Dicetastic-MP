@@ -25,13 +25,21 @@ Where the prototype's code and the rules README differ, the README wins.
 - **Sergeant only makes enemies set aside an extra die on attack rolls with 6 dice.** The original card says 6, 5 or 4 dice. In 200,000
   bot games a team which started with that Sergeant won about 70%, far more than with any other class.
 
+- **Monster** only has *enemies* with a shared class as additional targets. The original card says "any player", allies included.
+- **Demon** draws 3 ability cards when any player dies, instead of 1.
+- **Merge** takes all classes from one ally, who then draws that many new classes. It has no limit of 4. The original card steals classes
+  from allies, but never the last one and up to 4. Classes which are shared with the ally are not taken and do not count.
+- **Stealth** moves everybody who has a player as main target to the next living player of the same team clockwise, for the rest of the
+  game. You may hide yourself too. The original card makes a player untargetable for one round.
+- **Luck** rerolls *all* free dice, also those which match, instead of up to 3 of your choice. It works on any roll, so also on a good
+  throw of an enemy.
+- **Scope** also deals 3 damage to the chosen player, after the main targets have changed.
+
 ## Open for discussion
 
-1. **Monster.** Its damage hits everybody it names, including allies, and even its owner if the owner also holds a shared class.
-   *Suggestion: enemies only, or never its owner.*
-2. **Hand-limit 3.** It comes from the prototype; the README has no number.
-3. **Zombie** saves a player from death once per turn, as the card says. The prototype did it once per round.
-4. **Endless Level up.** When every class is in play and the ability deck runs out, a player can play Level up, draw another one,
+1. **Hand-limit 3.** It comes from the prototype; the README has no number.
+2. **Zombie** saves a player from death once per turn, as the card says. The prototype did it once per round.
+3. **Endless Level up.** When every class is in play and the ability deck runs out, a player can play Level up, draw another one,
    and go on forever, also with an ally's Hunter dealing 3 damage each time. About 1 in 100,000 bot games gets there. Bots stop after 30
    cards in one turn; people may go on. *Suggestion: at most 30 cards in one turn for everybody, or Level up needs a class to draw.*
 
@@ -67,7 +75,6 @@ Where the prototype's code and the rules README differ, the README wins.
 - Whoever is over a hand- or class-limit discards at the end of their turn. A limit never blocks drawing.
 - Mystic reacts to cards that are discarded, not to cards that are played.
 - Sergeant's team may play a card as if any living player had played it. The one who really played it still makes the choices.
-- An untargetable player cannot be chosen by anyone else while another valid target exists.
 
 ## Timing
 

@@ -16,6 +16,10 @@ these leave room, [docs/RULINGS.md](docs/RULINGS.md) lists the reading the game 
 - Hands and decks stay with the host: everybody else only receives what they are allowed to see. The host could cheat, so
   play with people you trust.
 - When something happens that you could respond to, the game waits: 10 seconds, or what the host sets. First played, first executed.
+- **Statistics** shows what everybody did in the game so far, and again at the end. **Download log** saves the whole game as a `.txt` file,
+  with only what you could see yourself: not which cards others drew.
+- **Luck** at the end compares every throw with the average of the same dice (`src/game/luck.ts`): attack rolls by the attack-score they
+  lead to, damage rolls by how many dice show the target number. 50% is average. How well the dice were used doesn't count.
 - Without a sign of life for 15 seconds a bot plays for you, until you are back. Somebody who joins late takes over a bot.
 - Some strict networks (offices, some mobile carriers) block direct connections. Those would need a TURN relay, which costs money.
 

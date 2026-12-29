@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ABILITIES, CLASSES } from "@/game/cards";
 import { alive as living, classLimit, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
@@ -8,6 +8,7 @@ import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
 import type { Line, Sound } from "./audio";
 import { AbilityCard, AbilityToken, ClassCard, ClassToken, gains } from "./Cards";
 import DieFace from "./Dice";
+import GameStats, { GameLuck, SaveLog } from "./GameStats";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
 
@@ -66,6 +67,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const [card, setCard] = useState<number | null>(null);
   const [asWho, setAsWho] = useState<Play | null>(null);
   const [aside, setAside] = useState(false);
+  const [look, setLook] = useState<number | null>(null);
   useSounds(view, play);
 
   // A new question or a new throw: forget what was selected for the last one.
@@ -89,8 +91,10 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
 
   const pickSeats = ask?.kind === "pick" ? ask.options.filter((o) => o.seat !== undefined) : [];
   const target = g.phase === "play" && g.round > 0 && alive(g.players[g.turn]) ? mainTarget(game, g.turn) : null;
+  // Whoever you point at or tap shows their main target. The dead have none.
+  const aims = look !== null && g.phase === "play" && alive(g.players[look]) ? mainTarget(game, look) ?? undefined : undefined;
   const seatProps = (seat: number) => ({
-    view, seat, first: first.fx, aimed: target === seat, onZoom: setZoom,
+    view, seat, first: first.fx, aimed: target === seat, onZoom: setZoom, aims: look === seat ? aims : undefined, onLook: setLook,
     pick: pickSeats.find((o) => o.seat === seat) ? () => send({ pick: [String(seat)] }) : undefined,
   });
   const cardPick = ask?.kind === "pick" && ask.options.some((o) => o.cls || o.ability) ? ask : null;
@@ -101,6 +105,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
 
   return (
     <div className={`board${g.phase === "over" ? " over" : ""}`}>
+      {look !== null && aims !== undefined && <Aim from={look} to={aims} />}
       {[1, 2, 3, 4, 5].map((i) => <Seat key={i} area={`s${i}`} {...seatProps((you + i) % 6)} />)}
       <div className="tray" aria-live="polite">
         {g.phase === "over" ? <Result view={view} net={net} /> : (
@@ -155,7 +160,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
         </div>
         <Seat area="" mine {...seatProps(you)} />
       </div>
-      <LogPanel log={g.log} />
+      <LogPanel net={net} view={view} />
 
       {cardPick && !aside && <Picker ask={cardPick} picks={picks} setPicks={setPicks} send={send} clock={<Clock left={view.left} at={net.state.at} />} onAside={() => setAside(true)} />}
       {g.shown && g.shown.n > first.shown && (
@@ -177,14 +182,15 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
 }
 
 /** The newest line is at the bottom; it follows along unless you scroll up to read back. */
-function LogPanel({ log }: { log: View["g"]["log"] }) {
+function LogPanel({ net, view }: { net: Net; view: View }) {
+  const { log } = view.g;
   const list = useRef<HTMLUListElement>(null);
   const follow = useRef(true);
   const last = log.at(-1)?.n;
   useEffect(() => { if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [last]);
   return (
     <section className="logPanel" aria-label="Log">
-      <h3>Log</h3>
+      <h3>Log <SaveLog net={net} view={view} className="barButton" /></h3>
       <ul ref={list} className="log" tabIndex={0} onScroll={(e) => { const t = e.currentTarget; follow.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24; }}>
         {log.map((l) => <li key={l.n} className={l.turn ? "turn" : undefined}>{l.text}</li>)}
       </ul>
@@ -220,7 +226,31 @@ function ClassNotes({ c, view, net }: { c: ClassInst; view: View; net: Net }) {
   );
 }
 
-function Seat({ view, seat, area, mine, first, aimed, pick, onZoom }: { view: View; seat: number; area: string; mine?: boolean; first: number; aimed: boolean; pick?: () => void; onZoom: (z: Zoom) => void }) {
+/** An arrow from a player to their main target, drawn over the table. */
+function Aim({ from, to }: { from: number; to: number }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const [line, setLine] = useState<{ d: string; tip: string } | null>(null);
+  useLayoutEffect(() => {
+    const board = svg.current!.parentElement!;
+    const draw = () => {
+      const o = board.getBoundingClientRect();
+      const box = (seat: number) => { const r = board.querySelector(`[data-seat="${seat}"]`)!.getBoundingClientRect(); return { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2, h: r.height / 2 }; };
+      const a = box(from), b = box(to), dx = a.x - b.x, dy = a.y - b.y, far = Math.hypot(dx, dy) || 1;
+      const [ux, uy] = [dx / far, dy / far];
+      // The tip is a little inside the edge of the target.
+      const edge = Math.max(0, Math.min(b.w / Math.abs(ux || 1e-6), b.h / Math.abs(uy || 1e-6)) - 30);
+      const x = b.x + ux * edge, y = b.y + uy * edge, bx = x + ux * 26, by = y + uy * 26;
+      setLine({ d: `M${a.x} ${a.y}L${bx} ${by}`, tip: `M${x} ${y}L${bx - uy * 15} ${by + ux * 15}L${bx + uy * 15} ${by - ux * 15}Z` });
+    };
+    draw();
+    const seen = new ResizeObserver(draw);
+    seen.observe(board);
+    return () => seen.disconnect();
+  }, [from, to]);
+  return <svg ref={svg} className="aim" aria-hidden="true">{line && <><path className="aimLine" d={line.d} /><path d={line.tip} /></>}</svg>;
+}
+
+function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook }: { view: View; seat: number; area: string; mine?: boolean; first: number; aimed: boolean; aims?: number; pick?: () => void; onZoom: (z: Zoom) => void; onLook: Dispatch<SetStateAction<number | null>> }) {
   const { g } = view;
   const p = g.players[seat], s = view.seats[seat];
   const game = g as unknown as Game;
@@ -228,7 +258,10 @@ function Seat({ view, seat, area, mine, first, aimed, pick, onZoom }: { view: Vi
   const limit = g.phase === "play" ? classLimit(game, seat) : Infinity;
   const hand = g.phase === "play" ? handLimit(game, seat) : 3;
   return (
-    <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined}>
+    <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined} data-seat={seat}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") onLook(seat); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") onLook(null); }}
+      onPointerUp={(e) => { if (e.pointerType !== "mouse" && !(e.target as Element).closest("button")) onLook((x) => (x === seat ? null : seat)); }}
+      onFocus={(e) => { if (e.target.matches(":focus-visible")) onLook(seat); }} onBlur={() => onLook(null)}>
       {pick && <button type="button" className="seatPick" onClick={pick} aria-label={`Choose ${p.name}`} />}
       <div className="seatHead">
         <i className="pip" aria-hidden="true" /><b>{p.name}</b>
@@ -240,7 +273,7 @@ function Seat({ view, seat, area, mine, first, aimed, pick, onZoom }: { view: Vi
       <div className="badges">
         {dead && <span className="chip cGone"><Icon name="skull" />Dead</span>}
         {aimed && <span className="chip cRage"><Icon name="sword" />Target</span>}
-        {p.untargetable && <span className="chip cCurse"><Icon name="eye" />Untargetable</span>}
+        {aims !== undefined && <span className="chip cRage aims"><Icon name="sword" />{"→ "}{g.players[aims].name}</span>}
         {limit < Infinity && <span className="chip">Class-limit {limit}</span>}
         {hand !== 3 && <span className="chip">Hand-limit {hand}</span>}
         {mine && p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
@@ -387,6 +420,9 @@ function Result({ view, net }: { view: View; net: Net }) {
     <>
       <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>
       <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}</p>
+      <GameStats view={view} />
+      <GameLuck view={view} />
+      <SaveLog net={net} view={view} />
       {net.state.host ? <button type="button" className="btnEpic" onClick={net.again}>Play again<small>Same table</small></button> : <p className="trayNote">The host can start another game.</p>}
     </>
   );

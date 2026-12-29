@@ -9,7 +9,6 @@ const WORDS: [string, string][] = [
   ["Rollover", "All 6 dice set aside in a damage roll: roll 6 fresh dice and add to the same damage."],
   ["Overcharge", "With a target number above 6 you still roll for 6's. Each 6 counts as your target number."],
   ["Target", "Your main target is the next living enemy clockwise, unless an effect says otherwise. If it dies, the next living enemy clockwise from it takes over; if it is revived, it is your target again."],
-  ["Untargetable", "Cannot be chosen while other valid targets exist."],
   ["Dead, revive", "At 0 health a player is dead: no attacks, no cards, no damage, no healing. Revive returns them with 1 health, and their classes work again."],
   ["Heal, overheal", "You cannot heal above your starting health. The part that is wasted is overheal."],
   ["Inactive", "The class card is upside down and does nothing. You may reactivate one at the start of your turn."],

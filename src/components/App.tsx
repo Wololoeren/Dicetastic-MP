@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 import { alive } from "@/game/engine";
 import type { Player } from "@/game/types";
 import { asset } from "@/lib/assets";
+import { COLUMNS } from "@/lib/story";
 import { useSession } from "@/net/session";
 import { useAudio, type Track } from "./audio";
 import Board from "./Board";
+import GameStats, { SaveLog } from "./GameStats";
 import Gallery from "./Gallery";
+import Icon from "./Icon";
 import { Home, LobbyScreen } from "./Menus";
 import Rules from "./Rules";
 import Sheet from "./Sheet";
@@ -23,7 +26,7 @@ export default function App() {
   // Developer mode: `npm run dev`, or ?dev behind the address of the published game.
   const [developer, setDeveloper] = useState(process.env.NODE_ENV === "development");
   useEffect(() => { if (new URLSearchParams(window.location.search).has("dev")) setDeveloper(true); }, []);
-  const [sheet, setSheet] = useState<"rules" | "log" | "leave" | null>(null);
+  const [sheet, setSheet] = useState<"rules" | "log" | "statistics" | "leave" | null>(null);
   const g = view?.g;
   const last = g && g.phase === "play" && [0, 1].some((t) => g.players.filter((p) => p.team === t && alive(p as unknown as Player)).length === 1);
   const track: Track = phase === "home" ? "title" : !g || g.phase === "setup" || g.phase === "draft" ? "lobby" : last ? "showdown" : (lobby?.code ?? "A").charCodeAt(0) % 2 ? "battle1" : "battle2";
@@ -44,6 +47,7 @@ export default function App() {
         {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : `Round ${g.round}`}</span>}
         {g?.phase === "play" && <span className="barText wide">Class deck {g.classLeft} · Ability deck {g.abilityLeft}</span>}
         <span className="barEnd">
+          {g?.phase === "play" && <button type="button" className="barButton statsButton" aria-label="Statistics" onClick={() => setSheet("statistics")}><Icon name="bars" /><span>Statistics</span></button>}
           {g && <button type="button" className="barButton logButton" onClick={() => setSheet("log")}>Log</button>}
           <button type="button" className="barButton" onClick={() => setSheet("rules")}>Rules</button>
           {sound}
@@ -55,8 +59,14 @@ export default function App() {
       {phase === "game" && view && <Board net={net} view={view} play={play} />}
       {rules}
       {sheet === "log" && g && (
-        <Sheet title="Log" onClose={() => setSheet(null)}>
+        <Sheet title="Log" onClose={() => setSheet(null)} foot={<SaveLog net={net} view={view} />}>
           <ul className="log">{[...g.log].reverse().map((l) => <li key={l.n} className={l.turn ? "turn" : undefined}>{l.text}</li>)}</ul>
+        </Sheet>
+      )}
+      {sheet === "statistics" && view && (
+        <Sheet title="Statistics" onClose={() => setSheet(null)}>
+          <GameStats view={view} />
+          <p className="statsNote">{COLUMNS.map((c) => `${c.name}: ${c.about[0].toLowerCase()}${c.about.slice(1)}.`).join(" ")}</p>
         </Sheet>
       )}
       {sheet === "leave" && (

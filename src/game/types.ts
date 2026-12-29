@@ -1,4 +1,6 @@
 /** Everything in Game is plain data; the running rules live in the generator in engine.ts. */
+import type { Luck } from "./luck";
+
 export interface ClassInst {
   uid: number;
   id: string;
@@ -31,7 +33,6 @@ export interface Player {
   front: AbilityInst[];
   /** Main target picked by an effect; null means the next enemy clockwise. */
   target: number | null;
-  untargetable: boolean;
 }
 export interface Die { v: number; held: boolean; hit: boolean }
 export interface Roll {
@@ -65,6 +66,19 @@ export type Moment =
   | { k: "end"; seat: number };
 export interface Fx { n: number; seat: number; kind: "hurt" | "heal" | "block" | "info"; text: string }
 export interface LogLine { n: number; text: string; turn?: boolean; only?: number }
+/** What one player did in this game. */
+export interface Tally {
+  /** Health taken from enemies, spillover-damage included. */
+  dealt: number;
+  /** The highest damage roll. */
+  roll: number;
+  kills: number;
+  /** Health lost, self-inflicted damage included. */
+  taken: number;
+  healed: number;
+  cards: number;
+  luck: Luck;
+}
 export interface Shown { n: number; seat: number; ability: string; copy: number; as?: number }
 export interface Pile { cls: string; ability: AbilityInst; taken: number | null }
 export interface Game {
@@ -91,6 +105,8 @@ export interface Game {
   usedRound: string[];
   fx: Fx[];
   log: LogLine[];
+  /** By seat. */
+  tally: Tally[];
   shown: Shown | null;
   /** 0 or 1, or "draw". */
   winner: number | "draw" | null;

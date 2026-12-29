@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { botPlay } from "@/game/bot";
 import { internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus } from "@/game/engine";
+import { attackLuck, damageLuck, estimate, noLuck } from "@/game/luck";
 import type { Answer, Ask, Game, Gen } from "@/game/types";
 import { NAMES } from "./sim";
 
@@ -37,6 +38,7 @@ function go(g: Game, gen: Gen<unknown>, script: Script = () => null): string[] {
 }
 const hp = (g: Game) => g.players.map((p) => p.hp);
 const dice = (g: Game, ...d: number[]) => { g.force = d; };
+const borrow = (g: Game, s: number, id: string) => g.players[s].classes.push({ uid: ++g.uid, id, owner: s, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0, shared: { until: "card", by: s } });
 const top = (g: Game) => g.log.map((l) => l.text).join("\n");
 const playIt = (id: string): Script => (a) => { const p = a.plays.find((x) => x.id === id); return p ? { seat: p.seat, play: { uid: p.uid } } : null; };
 
@@ -80,17 +82,6 @@ describe("bots", () => {
     }
     expect(n).toBe(30); expect(g.players[0].hand.length).toBe(1);
   });
-  test("no enemy can be targeted: Mind-games still gets a valid answer, and nothing is aimed at an ally", () => {
-    for (const id of ["mind-games", "backstab", "demote", "scope"]) {
-      const g = table({}, { 0: [id] });
-      for (const s of [1, 3, 5]) g.players[s].untargetable = true;
-      g.moment = id === "backstab" ? { k: "end", seat: 0 } : { k: "free" };
-      expect(botPlay(g, 0, playable(g, 0, true)), id).toBeNull();
-      const before = JSON.stringify(g.players.map((p) => p.hp));
-      go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); // a person may still play it, and a bot then answers
-      if (id !== "backstab") expect(JSON.stringify(g.players.map((p) => p.hp))).toBe(before);
-    }
-  });
 });
 
 describe("targets and spillover", () => {
@@ -98,10 +89,6 @@ describe("targets and spillover", () => {
     const g = table(); expect(mainTarget(g, 0)).toBe(1);
     g.players[0].target = 3; g.players[3].hp = 0; expect(mainTarget(g, 0)).toBe(5);
     g.players[3].hp = 1; expect(mainTarget(g, 0)).toBe(3);
-  });
-  test("untargetable only while other valid targets exist", () => {
-    const g = table(); g.players[1].untargetable = true; expect(mainTarget(g, 0)).toBe(3);
-    g.players[3].hp = g.players[5].hp = 0; expect(mainTarget(g, 0)).toBe(1);
   });
   test("spillover has no attacker: Rogue only counts once, Demon doubles it", () => {
     const g = table({ 0: ["rogue"], 2: ["demon"] }); g.players[1].hp = 5;
@@ -186,7 +173,6 @@ describe("classes", () => {
 describe("sharing", () => {
   const ids = (g: Game, s: number) => g.players[s].classes.map((c) => c.id);
   const first = (a: Ask) => (a.title.startsWith("Enchanter") ? { pick: [a.options[0].id] } : null);
-  const borrow = (g: Game, s: number, id: string) => g.players[s].classes.push({ ...g.players[s].classes[0], uid: ++g.uid, id, shared: { until: "card", by: s } });
   test("two Enchanters on a team never give anybody a class twice, nor pass on a shared one", () => {
     const g = table({ 0: ["enchanter", "ghost"], 2: ["wizard"], 4: ["monster"] }); borrow(g, 2, "enchanter");
     g.turn = 2; go(g, I.turnEnd(g, 2), first);
@@ -222,7 +208,7 @@ describe("ability cards", () => {
     const g = table({}, { 2: ["dagger"] }); dice(g, 5, 5, 5, 5, 5, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1); go(g, I.attack(g, 0), playIt("dagger")); expect(hp(g)[1]).toBe(28);
   });
   test("Luck and Assist work on somebody else's throw", () => {
-    let g = table({}, { 1: ["luck"] }); dice(g, 6, 6, 1, 1, 2, 2, 1, 1, 3, 3, 3, 3, 3); go(g, I.damage(g, 0, 6), (a, x) => playIt("luck")(a, x) ?? (a.title.startsWith("Luck") ? { pick: ["0", "1"] } : null)); expect(hp(g)[1]).toBe(30);
+    let g = table({}, { 1: ["luck"] }); dice(g, 6, 6, 1, 1, 2, 2, 1, 1, 3, 3, 3, 3); go(g, I.damage(g, 0, 6), playIt("luck")); expect(hp(g)[1]).toBe(30); expect(g.force).toHaveLength(0);
     g = table({}, { 2: ["assist"] }); dice(g, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3); go(g, I.damage(g, 0, 6), playIt("assist")); expect(hp(g)[1]).toBe(24);
   });
   test("any-time cards interrupt another player's roll; timed ones do not", () => {
@@ -234,9 +220,29 @@ describe("ability cards", () => {
     const g = table({ 2: ["sergeant"] }, { 0: ["triple-class"] }); g.moment = { k: "free" }; const c = playable(g, 0, true)[0]; expect(c.as).toEqual([0, 1, 2, 3, 4, 5]);
     go(g, I.playCard(g, { seat: 0, play: { uid: c.uid, as: 4 } }, true)); expect(g.players[4].classes.length).toBe(3); expect(g.players[0].classes).toHaveLength(0);
   });
-  test("Scope: the opposite team aims at the target", () => {
+  test("Scope: the opposite team aims at the target, who takes 3 damage", () => {
     const g = table({}, { 0: ["scope"] }); g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), () => ({ pick: ["5"] }));
-    expect(g.players.map((p) => p.target)).toEqual([5, null, 5, null, 5, null]);
+    expect(g.players.map((p) => p.target)).toEqual([5, null, 5, null, 5, null]); expect(hp(g)).toEqual([30, 30, 30, 30, 30, 27]);
+  });
+  test("Stealth: whoever aims at that player aims at the next of the team, also after others die or return", () => {
+    const g = table({}, { 0: ["stealth"] }); g.players[5].target = 2; g.moment = { k: "free" }; const offered: string[][] = [];
+    go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), (a) => { offered.push(a.options.map((o) => o.id)); return { pick: ["2"] }; });
+    expect(offered).toEqual([["2", "4"]]); expect([1, 3, 5].map((s) => mainTarget(g, s))).toEqual([4, 4, 4]);
+    g.players[4].hp = 0; expect(mainTarget(g, 1)).toBe(0); g.players[4].hp = 1; expect(mainTarget(g, 1)).toBe(4);
+    const last = table({}, { 0: ["stealth"] }); last.moment = { k: "free" }; last.players[2].hp = last.players[4].hp = 0; expect(playable(last, 0, true)).toHaveLength(0);
+  });
+  test("Merge takes all classes of an ally, who draws as many new ones; shared ones do not count", () => {
+    const g = table({ 0: ["mage", "rogue", "bard"], 2: ["ghost", "wizard"] }, { 0: ["merge"] }); g.players[2].classes[1].bank = 3; borrow(g, 2, "monk"); g.moment = { k: "free" }; g.classDeck.unshift("shaman", "orc");
+    go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), () => ({ pick: ["2"] }));
+    expect(g.players[0].classes.map((c) => c.id)).toEqual(["mage", "rogue", "bard", "ghost", "wizard"]); expect(g.players[0].classes[4].bank).toBe(3);
+    expect(g.players[2].classes.filter((c) => !c.shared).map((c) => c.id)).toEqual(["shaman", "orc"]);
+  });
+  test("Demon draws 3 when any player dies", () => {
+    const g = table({ 0: ["demon"] }); g.players[3].hp = 1; go(g, I.deal(g, 1, 3, 1, "")); expect(g.players[0].hand).toHaveLength(3);
+  });
+  test("Monster hits enemies who share a class, never its own team", () => {
+    const g = table({ 0: ["monster"] }); for (const s of [0, 2, 3]) borrow(g, s, "tinker");
+    dice(g, 2, 5, 5, 5, 5, 5, 1, 1, 1, 1, 1); go(g, I.damage(g, 0, 2)); expect(hp(g)).toEqual([30, 28, 30, 28, 30, 30]);
   });
   test("Revive: 1 health, then heals 5", () => {
     const g = table({}, { 0: ["revive"] }); g.players[2].hp = 0; g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(hp(g)[2]).toBe(6);
@@ -248,5 +254,50 @@ describe("ability cards", () => {
   });
   test("round 0: classes are disabled and nobody attacks", () => {
     const g = table({ 0: ["tinker"] }); g.round = 0; g.classesOn = false; go(g, I.turn(g, 0)); expect(g.players[0].hand).toHaveLength(0); expect(g.roll).toBeNull(); expect(top(g)).not.toContain("attack-score");
+  });
+});
+
+test("statistics: spillover counts for the attacker, hurting your own side does not", () => {
+  const g = table(); g.players[1].hp = 5;
+  go(g, I.deal(g, 0, 1, 12, ""));
+  expect(g.tally[0]).toMatchObject({ dealt: 12, kills: 1 }); expect(g.tally[1].taken).toBe(5); expect(g.tally[3].taken).toBe(7);
+  go(g, I.deal(g, 0, 2, 4, "")); go(g, I.selfDamage(g, 2, 3, "test")); go(g, I.heal(g, 4, 2, 50, "test"));
+  expect(g.tally[0].dealt).toBe(12); expect(g.tally[2].taken).toBe(7); expect(g.tally[4].healed).toBe(7);
+});
+
+describe("luck", () => {
+  const all = (n: number): number[][] => (n ? all(n - 1).flatMap((t) => [1, 2, 3, 4, 5, 6].map((v) => [...t, v])) : [[]]);
+  const mean = (n: number, f: (t: number[]) => number) => all(n).reduce((x, t) => x + f(t), 0) / 6 ** n;
+  test("every throw is worth 0 on average, whatever was rolled before", () => {
+    expect(mean(4, (t) => attackLuck(t, 4, 1))).toBeCloseTo(0); expect(mean(6, (t) => attackLuck(t, 6, 2))).toBeCloseTo(0); expect(mean(2, (t) => attackLuck([...t, 6, 1, 3], 2, 1))).toBeCloseTo(0);
+    expect(mean(5, (t) => damageLuck(t.map((v) => v === 4), 5, 1))).toBeCloseTo(0); expect(mean(2, (t) => damageLuck([...t.map((v) => v < 3), true, false], 2, 2))).toBeCloseTo(0);
+  });
+  test("an attack roll: high is lucky, and setting aside badly is not bad luck", () => {
+    const roll = (...d: number[]) => { const g = table(); dice(g, ...d); go(g, I.attack(g, 0)); return g.tally[0].luck; };
+    const high = roll(6, 6, 6, 6, 6, 6), low = roll(2, 2, 1, 1, 1, 3);
+    expect(high.attacks).toBe(1); expect(high.attack).toBeGreaterThan(5); expect(low.attack).toBeGreaterThan(-4); expect(low.attack).toBeLessThan(-2);
+    expect(estimate(high).attack).toBeGreaterThan(0.95); expect(estimate(low).attack).toBeLessThan(0.4);
+    const g = table(); dice(g, ...Array(21).fill(1)); go(g, I.attack(g, 0), (a) => (a.kind === "act" ? { act: "set", dice: [g.roll!.dice.findIndex((d) => !d.held)] } : null));
+    expect(g.tally[0].luck.attack).toBeLessThan(-12); expect(estimate(g.tally[0].luck).attack).toBeLessThan(0.001);
+  });
+  test("a damage roll: only the target number is lucky", () => {
+    const roll = (tn: number, ...d: number[]) => { const g = table(); dice(g, ...d); go(g, I.damage(g, 0, tn)); return g.tally[0].luck; };
+    const hit = roll(2, 2, 2, 2, 5, 6, 6, 1, 1, 1), miss = roll(2, 6, 6, 6, 6, 6, 6);
+    expect(hit.damages).toEqual([1, 0]); expect(hit.damage).toBeCloseTo(3 + miss.damage);
+    expect(miss.damage).toBeLessThan(0); expect(estimate(miss).damage).toBeCloseTo((5 / 6) ** 6 / 2);
+    expect(estimate(miss).attack).toBeNull(); expect(estimate(miss).total).toBe(estimate(miss).damage); expect(estimate(noLuck()).total).toBeNull();
+  });
+  test("over many games the estimate is even: as many lucky as unlucky", () => {
+    const seen: number[][] = [[], [], []];
+    for (let seed = 1; seed <= 250; seed++) {
+      const g = table({ 1: ["monk"], 2: ["warlock"], 3: ["sergeant"] }); g.rng = seed * 7919;
+      for (const s of [0, 1, 2]) for (let i = 0; i < 5; i++) {
+        const bot: Script = (a) => (a.kind === "act" ? a.bot(a.seats[0]) : null);
+        go(g, I.attack(g, s), bot); go(g, I.damage(g, s, 3), bot);
+        for (const p of g.players) { p.hp = 30; p.hand = []; }
+      }
+      for (const s of [0, 1, 2]) { const e = estimate(g.tally[s].luck); [e.attack, e.damage, e.total].forEach((x, i) => seen[i].push(x!)); }
+    }
+    for (const xs of seen) for (const q of [0.1, 0.25, 0.5, 0.75, 0.9]) expect(Math.abs(xs.filter((x) => x < q).length / xs.length - q)).toBeLessThan(0.07);
   });
 });

@@ -878,7 +878,7 @@ button.chair:hover { filter: brightness(1.35); }
 .atTable { max-width: 1680px; padding-bottom: 10px; overflow: clip; }
 html:has(.atTable) { scrollbar-gutter: stable; }
 .atTable .topBar { margin-bottom: 12px; }
-.board { --small: clamp(140px, min(23vh, 13vw), 220px); display: grid; grid-template: "s2 s3 s4" auto "s1 tray s5" 1fr "me me me" auto / minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px 18px; align-items: start; }
+.board { position: relative; --small: clamp(140px, min(23vh, 13vw), 220px); display: grid; grid-template: "s2 s3 s4" auto "s1 tray s5" 1fr "me me me" auto / minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px 18px; align-items: start; }
 .board { --log: clamp(200px, 21vw, 330px); }
 .board .tray { grid-area: tray; width: 100%; height: 100%; min-height: 282px; align-content: stretch; grid-template-rows: auto 1fr; gap: 10px; }
 .board.over .tray { grid-template-rows: auto; align-content: center; }
@@ -896,6 +896,9 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .seat { position: relative; display: grid; gap: 7px; align-content: start; height: 158px; padding: 10px 12px 11px; border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--teamDeep) 85%, #000), #120b05 75%); box-shadow: 0 0 0 2px color-mix(in srgb, var(--team) 65%, #000), 0 0 0 4px #000, 0 10px 22px rgba(0, 0, 0, 0.55); transition: box-shadow 0.2s, filter 0.3s, opacity 0.3s; }
 .seat.now { box-shadow: 0 0 0 3px var(--gold-1), 0 0 0 5px #000, 0 0 30px 6px rgba(255, 205, 100, 0.5); }
 .seat.aimed { box-shadow: 0 0 0 3px #ff5a48, 0 0 0 5px #000, 0 0 28px 6px rgba(255, 70, 50, 0.55); }
+.aim { position: absolute; z-index: 20; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 8px rgba(255, 60, 40, 0.8)); }
+.aim path { fill: #ff5a48; }
+.aim .aimLine { stroke: #ff5a48; stroke-width: 7; stroke-linecap: round; }
 .seat.dead { filter: grayscale(0.85) brightness(0.6); }
 .seatHead { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--display); font-weight: 700; }
 .seatHead > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
@@ -1001,6 +1004,9 @@ html:has(.atTable) { scrollbar-gutter: stable; }
   .token img { width: 38px; height: 38px; }
   .me.seat { grid-template-columns: 1fr; }
   .me .badges { justify-content: flex-start; }
+  .seat:not(.me) .badges { left: 6px; right: 6px; gap: 3px; justify-content: flex-end; }
+  .seat:not(.me) .badges .chip { padding-inline: 6px; font-size: 11px; }
+  .badges:has(.aims) .chip:not(.aims) { display: none; }
   .homeSound { top: 30px; right: 24px; }
   .board .mine { flex-direction: column-reverse; align-items: stretch; gap: 16px; }
   .board .hand, .board .party { justify-content: safe center; overflow-x: auto; margin: 0 -16px; padding: 14px 16px 20px; min-width: 0; }
@@ -1021,6 +1027,55 @@ html:has(.atTable) { scrollbar-gutter: stable; }
   .shown { animation-duration: 1.9s !important; }
 }
 @media (min-width: 901px) { .logButton { display: none; } }
+
+.gameStats { margin: 0 auto; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.gameStats th, .gameStats td { padding: 4px 9px; text-align: right; }
+.gameStats th:first-child { text-align: left; white-space: nowrap; }
+.gameStats thead th { font: 700 13px var(--display); color: var(--gold-1); white-space: nowrap; }
+.gameStats tbody th { font-weight: 500; }
+.gameStats tbody th .pip { display: inline-block; margin-right: 7px; }
+.gameStats tbody tr { border-top: 1px solid rgba(214, 172, 82, 0.15); }
+.gameStats tbody + tbody tr:first-child { border-top: 1px solid var(--gold-3); }
+.gameStats .top { font-weight: 700; color: var(--gold-0); }
+.statsNote { max-width: 62ch; margin: 14px auto 0; font-size: 14px; text-align: center; color: var(--text-soft); }
+.luck small { display: inline-block; min-width: 46px; color: var(--text-soft); }
+.luck .statsNote { margin-top: 8px; font-size: 13px; }
+.luckBar { position: relative; display: inline-block; width: 72px; height: 8px; margin-left: 9px; background: linear-gradient(var(--muted), var(--muted)) 50% 0 / 1px 100% no-repeat, rgba(154, 138, 104, 0.18); }
+.luckBar b { position: absolute; top: 0; bottom: 0; }
+.luckBar .above { background: var(--gold-1); border-radius: 0 4px 4px 0; }
+.luckBar .below { background: #9aa3b5; border-radius: 4px 0 0 4px; }
+.statsButton .icon { display: none; }
+@media (min-width: 901px) and (max-width: 1300px) {
+  /* The middle of the table is narrow here. */
+  .tray .gameStats { font-size: 14px; }
+  .tray .gameStats th, .tray .gameStats td { padding-inline: 3px; }
+  .tray .gameStats tbody th { max-width: 100px; overflow: hidden; text-overflow: ellipsis; }
+  .tray .gameStats thead th { font-size: 11px; }
+  .tray .gameStats tbody th .pip { margin-right: 5px; }
+  .luck small { min-width: 38px; font-size: 12px; }
+  .luckBar { width: 44px; margin-left: 6px; }
+}
+.logPanel h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 8px; }
+.logPanel .barButton { min-height: 26px; padding-block: 2px; font-size: 12px; }
+@media (max-width: 900px) {
+  /* Too tall to stay on top of everything else. */
+  .board.over .tray { position: static; }
+  .statsButton .icon { display: block; }
+  .statsButton span { display: none; }
+  .atTable .topBar .barButton { padding-inline: 8px; }
+}
+@media (max-width: 600px) {
+  .atTable .topBar, .atTable .barEnd { column-gap: 6px; }
+  .gameStats { table-layout: fixed; width: 100%; font-size: 14px; }
+  .gameStats th, .gameStats td { padding: 4px 2px; }
+  .gameStats thead th { font-size: 9px; white-space: normal; }
+  .gameStats th:first-child { width: 23%; overflow: hidden; text-overflow: ellipsis; }
+  .gameStats tbody th .pip { width: 10px; height: 10px; margin: 0 5px 0 3px; }
+  .luck .gameStats thead th { font-size: 12px; }
+  .luck small { min-width: 40px; font-size: 12px; }
+  .luckBar { width: 36px; margin-left: 5px; }
+  .sheet .gameStats { width: calc(100% + 28px); margin-inline: -14px; }
+}
 
 /* The Statistics page, for developers. */
 .simRun { display: grid; gap: 6px; justify-items: center; color: var(--text-soft); font-variant-numeric: tabular-nums; }

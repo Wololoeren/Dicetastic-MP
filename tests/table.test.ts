@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { storyText } from "@/lib/story";
 import { Table, type Save } from "@/net/table";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -40,3 +41,22 @@ test("broken or foreign answers are ignored", () => {
   expect(JSON.stringify(t.g!.piles)).toBe(before);
   expect(t.view(0).ask).not.toBeNull();
 });
+
+test("the statistics add up, and the log file tells the whole game without what others drew", () => {
+  const t = seated(); t.start(5);
+  for (let i = 0; i < 4000 && !t.over; i++) vi.advanceTimersByTime(5000);
+  const v = t.view(0), lines = t.story(0), all = lines.map((l) => l.text);
+  const sum = (key: "dealt" | "taken" | "healed" | "cards" | "kills") => v.g.tally.reduce((n, x) => n + x[key], 0);
+  const told = (r: RegExp) => all.reduce((n, l) => n + Number(l.match(r)?.[1] ?? 0), 0);
+  expect(sum("dealt")).toBeGreaterThan(0);
+  expect(sum("dealt")).toBeLessThanOrEqual(sum("taken"));
+  expect(sum("healed")).toBe(told(/ heals (\d+) \(/));
+  expect(sum("cards")).toBe(all.filter((l) => / plays /.test(l)).length);
+  expect(sum("kills")).toBeGreaterThan(0);
+  expect(all[0]).toContain("Roll for starting player");
+  expect(lines.every((l) => l.only === undefined || l.only === 0)).toBe(true);
+  const text = storyText(v, lines, new Date(2026, 11, 28, 15, 30), "TEST");
+  expect(t.over).toBe(true);
+  const result = v.g.winner === "draw" ? "Draw in round" : `Team ${"AB"[v.g.winner as number]} won in round`;
+  for (const part of ["28 December 2026", "Table TEST", result, "Host (you)", "--- Round 1 ---", "STATISTICS", "LUCK", all.at(-1)!]) expect(text).toContain(part);
+}, 30000);

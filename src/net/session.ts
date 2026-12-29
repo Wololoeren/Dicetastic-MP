@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
-import type { Answer } from "@/game/types";
+import type { Answer, LogLine } from "@/game/types";
 import { AUTO_DEFAULT, SAVE_VERSION, Table, type Options, type Save, type Seat, type View } from "./table";
 
 const PREFIX = "dicetastic-mp-v1-";
@@ -25,9 +25,10 @@ type ToHost =
   | { t: "play"; a: Answer }
   | { t: "seat"; seat: number }
   | { t: "auto"; cls: string; on: boolean }
+  | { t: "log" }
   | { t: "ping" }
   | { t: "bye" };
-type ToClient = { t: "lobby"; lobby: Lobby } | { t: "view"; view: View } | { t: "sorry"; why: string } | { t: "ended" } | { t: "pong" };
+type ToClient = { t: "lobby"; lobby: Lobby } | { t: "view"; view: View } | { t: "log"; lines: LogLine[] } | { t: "sorry"; why: string } | { t: "ended" } | { t: "pong" };
 
 /** Messages travel as JSON text: PeerJS' own format would turn every `undefined` of the game into `null`. */
 const pack = (m: ToHost | ToClient) => JSON.stringify(m);
@@ -82,6 +83,8 @@ export function useSession() {
   const table = useRef<Table | null>(null);
   const seatOf = useRef(new Map<DataConnection, { seat: number; seen: number }>());
   const up = useRef<DataConnection | null>(null);
+  /** Takes the log when the host sends it. */
+  const asked = useRef<((lines: LogLine[] | null) => void) | null>(null);
   /** Changes whenever we leave, so late callbacks of an old connection do nothing. */
   const life = useRef(0);
   const timers = useRef<ReturnType<typeof setInterval>[]>([]);
@@ -180,6 +183,7 @@ export function useSession() {
           if (!s) return;
           s.seen = Date.now();
           if (m.t === "ping") send(c, { t: "pong" });
+          if (m.t === "log") send(c, { t: "log", lines: t.story(s.seat) });
           if (m.t === "answer") t.answer(s.seat, m.group, m.a);
           if (m.t === "play") t.interrupt(s.seat, m.a);
           if (m.t === "auto") t.setAuto(s.seat, m.cls, !!m.on);
@@ -240,6 +244,7 @@ export function useSession() {
           if (m.t === "sorry") return home(m.why);
           if (m.t === "ended") return home("The host has closed the table.");
           if (m.t === "pong") return;
+          if (m.t === "log") { asked.current?.(m.lines); return; }
           joined = true;
           busy = false;
           store.set(LAST_KEY, code);
@@ -325,6 +330,13 @@ export function useSession() {
       const full = { ...a, seat: -1 };
       if (table.current) table.current.interrupt(mySeat(), full); else toHost({ t: "play", a: full });
     }, [toHost]),
+    /** The whole log. Null if the host does not answer. */
+    story: useCallback(() => new Promise<LogLine[] | null>((done) => {
+      if (table.current) return done(table.current.story(mySeat()));
+      asked.current = done;
+      toHost({ t: "log" });
+      setTimeout(() => done(null), 6000);
+    }), [toHost]),
     auto: useCallback((cls: string, on: boolean) => { if (table.current) table.current.setAuto(mySeat(), cls, on); else toHost({ t: "auto", cls, on }); }, [toHost]),
   };
 }

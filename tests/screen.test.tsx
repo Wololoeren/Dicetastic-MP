@@ -64,7 +64,7 @@ test("Steal in hand at the end of your turn does not break the screen", () => {
 });
 test("Scope on an enemy whom an ally's Hunter then kills: your attack roll still works", () => {
   const { t, g } = onTurn(["scope"], { 2: "hunter" });
-  g.players[1].hp = 1;
+  g.players[1].hp = 4;
   Object.assign(t, { it: internals.turn(g, 0), count: -1 });
   (t as unknown as { next(a: null): void }).next(null);
   const wait = () => { for (let i = 0; i < 40 && !t.view(0).ask; i++) vi.advanceTimersByTime(1500); return seen(t).ask!; };

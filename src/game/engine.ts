@@ -8,7 +8,8 @@
  * Wording follows the rules README (Distastic-Rules) and the cards. Where they leave room, docs/RULINGS.md has the reading used.
  */
 import { ABILITIES, ABILITY_LIST, CLASSES, CLASS_LIST } from "./cards";
-import { attackDice, botPlay, byShared, byWorth, cardWorth, damageAct, fit, fitPoints, healTarget, mergeable, pileWorth, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost, weakest, worth } from "./bot";
+import { attackDice, botPlay, byShared, byWorth, cardWorth, damageAct, fit, fitPoints, healTarget, mergeTarget, pileWorth, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost, weakest, worth } from "./bot";
+import { attackLuck, damageLuck, noLuck } from "./luck";
 import type { AbilityInst, Act, Answer, Ask, ClassInst, Fx, Game, Gen, Opt, Play, Player, Roll } from "./types";
 
 export const HAND_LIMIT = 3;
@@ -52,7 +53,6 @@ function shuffle<T>(g: Game, a: T[]): T[] {
 
 function say(g: Game, text: string, only?: number) {
   g.log.push({ n: ++g.n, text, only });
-  if (g.log.length > 400) g.log.splice(0, 100);
 }
 function float(g: Game, seat: number, kind: Fx["kind"], text: string) {
   g.fx.push({ n: ++g.n, seat, kind, text });
@@ -66,25 +66,19 @@ export function classLimit(g: Game, seat: number) {
   return working(g, "goblin").some((c) => c.owner !== seat) ? 2 : Infinity;
 }
 
-/** Next living player clockwise after `from`; untargetable players only when nobody else is valid. */
+/** Next living player clockwise after `from`, who comes last. */
 function clockwise(g: Game, from: number, ok: (p: Player) => boolean): number | null {
-  for (const hidden of [false, true]) {
-    for (let i = 1; i <= SEATS; i++) {
-      const p = g.players[(from + i) % SEATS];
-      if (alive(p) && ok(p) && (hidden || !p.untargetable)) return p.seat;
-    }
+  for (let i = 1; i <= SEATS; i++) {
+    const p = g.players[(from + i) % SEATS];
+    if (alive(p) && ok(p)) return p.seat;
   }
   return null;
 }
-/** The current target: the main target, or the next living enemy clockwise from it while it cannot be attacked. */
+/** The current target: the main target, or the next living enemy clockwise from it while it is dead. */
 export function mainTarget(g: Game, seat: number): number | null {
   const enemy = (p: Player) => p.team !== g.players[seat].team;
   const t = g.players[seat].target;
-  if (t !== null && enemy(g.players[t])) {
-    const p = g.players[t];
-    if (alive(p) && (!p.untargetable || !g.players.some((q) => enemy(q) && alive(q) && !q.untargetable))) return t;
-    return clockwise(g, t, enemy);
-  }
+  if (t !== null && enemy(g.players[t])) return alive(g.players[t]) ? t : clockwise(g, t, enemy);
   return clockwise(g, seat, enemy);
 }
 
@@ -192,10 +186,8 @@ function* pick(g: Game, seat: number, title: string, options: Opt[], bot: () => 
   const a = yield* ask(g, () => ({ kind: "pick", seats: [seat], title, options, ...o, min, max, bot: () => ({ seat, pick: bot().slice(0, max) }) }));
   return a?.pick ?? [];
 }
-/** Choose a player. Untargetable players are left out while anybody else is valid. */
-function* pickPlayer(g: Game, seat: number, title: string, seats: number[], bot: (seats: number[]) => number | null, o: Partial<Spec> = {}): Gen<number | null> {
-  const open = seats.filter((s) => s === seat || !g.players[s].untargetable);
-  const from = open.some((s) => s !== seat) || !seats.length ? open : seats;
+/** Choose a player. */
+function* pickPlayer(g: Game, seat: number, title: string, from: number[], bot: (seats: number[]) => number | null, o: Partial<Spec> = {}): Gen<number | null> {
   const options = from.map((s) => ({ id: String(s), label: name(g, s), seat: s }));
   const r = yield* pick(g, seat, title, options, () => {
     const s = bot(from);
@@ -504,6 +496,11 @@ function* deal(g: Game, from: number | null, to: number, base: number, why: stri
   const before = p.hp;
   const lost = passOn ? 0 : Math.min(dmg, p.hp);
   p.hp -= lost;
+  g.tally[to].taken += lost;
+  if (!sameTeam(g, origin, to)) {
+    g.tally[origin].dealt += lost;
+    if (lost && !alive(p)) g.tally[origin].kills++;
+  }
   const detail = notes.length ? ` (${base} ${notes.join(" ")})` : "";
   say(g, `${p.name} takes ${lost} ${o.spill ? "spillover-damage" : "damage"} from ${from === null ? why : `${name(g, from)}${why ? `'s ${why}` : ""}`}${detail}.`);
   float(g, to, lost ? "hurt" : "block", lost ? `−${lost}` : passOn ? "Spillover" : "0");
@@ -557,6 +554,7 @@ function* selfDamage(g: Game, seat: number, n: number, why: string): Gen {
   if (!alive(p)) return;
   const before = p.hp;
   p.hp = Math.max(0, p.hp - total);
+  g.tally[seat].taken += before - p.hp;
   say(g, `${p.name} takes ${total} self-inflicted damage from ${why}${imps ? ` (${n} +${imps} Imp)` : ""}.`);
   float(g, seat, "hurt", `−${total}`);
   yield* beat(g, 700);
@@ -578,7 +576,7 @@ function* died(g: Game, seat: number): Gen {
   // Ongoing ability cards end when their player dies.
   unshare(g, (s) => s.until === "card" && s.by === seat);
   yield* beat(g, 900);
-  for (const c of working(g, "demon")) yield* draw(g, c.owner, 1, "Demon");
+  for (const c of working(g, "demon")) yield* draw(g, c.owner, 3, "Demon");
 }
 
 function* heal(g: Game, by: number, to: number, n: number, why: string): Gen {
@@ -587,6 +585,7 @@ function* heal(g: Game, by: number, to: number, n: number, why: string): Gen {
   for (const c of g.players[by].classes) if (active(g, c)) n += c.permHeal;
   const got = Math.min(n, p.max - p.hp);
   p.hp += got;
+  g.tally[by].healed += got;
   say(g, `${p.name} heals ${got} (${why})${n > got ? `, overhealed by ${n - got}` : ""}.`);
   float(g, to, "heal", `+${got}`);
   yield* beat(g, 600);
@@ -616,6 +615,10 @@ function* mayRevive(g: Game, c: ClassInst, why: string): Gen {
 
 /* ---------------------------------------------------------- ability cards */
 
+/** Whom Stealth can hide: players on this team who are somebody's main target, with a living teammate to take over. */
+const hideable = (g: Game, me: number) => g.players.filter((p) => sameTeam(g, p.seat, me) && alive(p) && standIn(g, p.seat) !== null && g.players.some((q) => mainTarget(g, q.seat) === p.seat)).map((p) => p.seat);
+/** The next living player of the same team clockwise. */
+export const standIn = (g: Game, seat: number) => clockwise(g, seat, (q) => isAlly(g, q.seat, seat));
 const swappable = (g: Game) => g.players.filter((p) => alive(p) && owned(p).length);
 /** Whether this ability card could do its thing now if `me` played it. */
 function canPlay(g: Game, id: string, me: number, safe: boolean): boolean {
@@ -640,7 +643,8 @@ function canPlay(g: Game, id: string, me: number, safe: boolean): boolean {
     case "dual-class": return g.players.some((q) => alive(q) && q.classes.length < 2);
     case "triple-class": return p.classes.length < 3;
     case "mind-games": return swappable(g).length >= 2;
-    case "merge": return p.classes.length < 4 && allies.some((q) => q.classes.length > 1 && owned(q).length);
+    case "merge": return allies.some((q) => owned(q).length);
+    case "stealth": return hideable(g, me).length > 0;
     case "demote": return swappable(g).length > 0;
     case "generosity": return owned(p).length > 0 && allies.length > 0;
     case "symbiosis": return allies.some((q) => shareable(g, p.seat, q.seat).length + shareable(g, q.seat, p.seat).length);
@@ -669,6 +673,7 @@ function* playCard(g: Game, a: Answer, safe: boolean): Gen {
   const card = p.hand.find((c) => c.uid === ok.uid)!;
   g.track?.push({ seat: by, id: card.id, how: "played" });
   g.usedTurn.push(`play${by}`);
+  g.tally[by].cards++;
   p.hand = p.hand.filter((c) => c !== card);
   g.shown = { n: ++g.n, seat: by, ability: card.id, copy: card.copy, as: me === by ? undefined : me };
   say(g, `${p.name} plays ${ABILITIES[card.id].name}${me === by ? "" : ` as if ${name(g, me)} played it`}.`);
@@ -704,19 +709,20 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       return;
     }
     case "stealth": {
-      const t = yield* pickPlayer(g, by, "Stealth: make a player untargetable", living(g), (s) => stealthTarget(g, by, s));
-      if (t !== null) { g.players[t].untargetable = true; say(g, `${name(g, t)} is untargetable for the rest of this round.`); float(g, t, "info", "Untargetable"); }
+      const t = yield* pickPlayer(g, by, "Stealth: hide a player on your team", hideable(g, me), (s) => stealthTarget(g, s));
+      const to = t === null ? null : standIn(g, t);
+      if (to === null) return;
+      for (const q of g.players.filter((x) => mainTarget(g, x.seat) === t)) aim(g, q.seat, to);
+      float(g, t!, "info", "Hidden");
       return;
     }
-    case "luck": case "assist": {
+    case "luck": if (r) yield* reroll(g, r, freeIdx(r), label); return;
+    case "assist": {
       if (!r) return;
       const free = freeIdx(r);
-      const flip = id === "assist";
       const loose = free.filter((i) => r.kind === "damage" && !isMatch(g, r, r.dice[i].v));
-      const bot = () => (flip ? [loose.find((i) => isMatch(g, r, 7 - r.dice[i].v)) ?? free[0]] : r.kind === "attack" ? attackDice(g, r.seat, true).reroll.dice : loose.length ? loose.slice(0, 3) : free.slice(0, 1)).map(String);
-      const d = yield* pick(g, by, flip ? "Assist: flip a die" : "Luck: reroll up to 3 free dice", free.map((i) => ({ id: String(i), label: `Die ${r.dice[i].v}`, die: i })), bot, { max: flip ? 1 : 3 });
-      if (flip) flipDice(g, r, d.map(Number), label);
-      else yield* reroll(g, r, d.map(Number), label);
+      const d = yield* pick(g, by, "Assist: flip a die", free.map((i) => ({ id: String(i), label: `Die ${r.dice[i].v}`, die: i })), () => [String(loose.find((i) => isMatch(g, r, 7 - r.dice[i].v)) ?? free[0])]);
+      flipDice(g, r, d.map(Number), label);
       return;
     }
     case "bless": r!.perDie += 2; return;
@@ -765,6 +771,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     case "scope": {
       const t = yield* pickPlayer(g, by, "Scope: choose a target", living(g), (s) => weakest(g, by, s));
       if (t !== null) for (const q of g.players) if (!sameTeam(g, q.seat, t)) aim(g, q.seat, t);
+      if (t !== null) yield* deal(g, me, t, 3, label);
       return;
     }
     case "demote": {
@@ -792,16 +799,18 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       say(g, `${name(g, a)}'s ${CLASSES[ca.id].name} and ${name(g, b)}'s ${CLASSES[cb.id].name} are swapped.`);
       return;
     }
-    case "merge":
-      for (let first = true; p.classes.length < 4; first = false) {
-        const from = allies().filter((q) => q.classes.length > 1).flatMap(owned);
-        const best = () => mergeable(g, me, from) ?? byWorth(from.filter((c) => g.players[c.owner].classes.length > 2), g, me)[0];
-        const c = yield* pickClass(g, by, "Merge: steal a class from an ally", from, () => best() ?? (first ? byWorth(from, g, me)[0] : undefined), { min: first ? 1 : 0 });
-        if (!c) return;
-        say(g, `${name(g, me)} steals ${CLASSES[c.id].name} from ${name(g, c.owner)}.`);
-        moveClass(g, c, me);
+    case "merge": {
+      const t = yield* pickPlayer(g, by, "Merge: take all classes from which ally?", allies().filter((q) => owned(q).length).map((q) => q.seat), (s) => mergeTarget(g, s));
+      if (t === null) return;
+      const taken = owned(g.players[t]);
+      say(g, `${name(g, me)} takes ${taken.map((c) => CLASSES[c.id].name).join(", ")} from ${name(g, t)}.`);
+      for (const c of taken) moveClass(g, c, me);
+      for (let i = 0; i < taken.length && alive(g.players[t]); i++) {
+        const c = drawnClass(g, t);
+        if (c) yield* gainClass(g, t, c);
       }
       return;
+    }
     case "generosity": {
       const c = yield* pickClass(g, by, "Generosity: give one of your classes", owned(p), () => byWorth(owned(p), g).at(-1));
       const t = yield* pickPlayer(g, by, "Generosity: to which ally?", allies().map((q) => q.seat), (s) => [...s].sort((x, y) => g.players[x].classes.length - g.players[y].classes.length)[0]);
@@ -832,9 +841,20 @@ function* rolled(g: Game, seat: number, dice: number[]): Gen {
   if (dice.length < 2 || dice.some((v) => v !== dice[0])) return;
   for (const c of working(g, "gnome")) if (c.owner === seat) yield* draw(g, seat, 2, "Gnome");
 }
+/** Counts the luck of the free dice that were just thrown. */
+function lucky(g: Game, r: Roll, thrown: number[], min: number) {
+  const { luck } = g.tally[r.seat];
+  const now = [...thrown, ...freeIdx(r).filter((i) => !thrown.includes(i))].map((i) => r.dice[i].v);
+  if (r.kind === "attack") luck.attack += attackLuck(now, thrown.length, min);
+  else luck.damage += damageLuck(now.map((v) => isMatch(g, r, v)), thrown.length, sides(g, r));
+}
+/** How many sides of a die count in this damage roll. */
+const sides = (g: Game, r: Roll) => [1, 2, 3, 4, 5, 6].filter((v) => isMatch(g, r, v)).length;
 function* throwDice(g: Game, r: Roll): Gen {
   const free = freeIdx(r);
   for (const i of free) r.dice[i] = { v: d6(g), held: false, hit: false };
+  if (!r.throws) { const { luck } = g.tally[r.seat]; if (r.kind === "attack") luck.attacks++; else luck.damages[sides(g, r) - 1]++; }
+  lucky(g, r, free, minSetAside(g, r.seat, free.length));
   r.throws++;
   r.cook = false;
   g.moment = { k: "none" };
@@ -844,6 +864,7 @@ function* throwDice(g: Game, r: Roll): Gen {
 }
 function* reroll(g: Game, r: Roll, idx: number[], why: string): Gen {
   for (const i of idx) r.dice[i].v = d6(g);
+  lucky(g, r, idx, minSetAside(g, r.seat, freeIdx(r).length));
   r.throws++;
   say(g, `${why}: ${idx.length} dice are rerolled: ${idx.map((i) => r.dice[i].v).join(", ")}.`);
   yield* beat(g, 800);
@@ -1023,6 +1044,7 @@ function* damage(g: Game, seat: number, tn: number): Gen {
   yield* window(g, () => `${me.name}'s damage roll is ${total()} (${r.count} dice)`);
   g.moment = { k: "none" };
   r.total = total();
+  g.tally[seat].roll = Math.max(g.tally[seat].roll, r.total);
   const human = r.count * working(g, "human").filter((c) => sameTeam(g, c.owner, seat)).length;
   const target = mainTarget(g, seat);
   if (target === null) return;
@@ -1032,7 +1054,7 @@ function* damage(g: Game, seat: number, tn: number): Gen {
 
   // Dragon and Monster: additional targets, after the damage to the main target.
   const dragon = has(g, seat, "dragon"), monster = has(g, seat, "monster");
-  const extra = g.players.filter((p) => alive(p) && p.seat !== target && ((dragon && !sameTeam(g, p.seat, seat) && !p.untargetable) || (monster && p.classes.some((c) => c.shared))));
+  const extra = g.players.filter((p) => alive(p) && p.seat !== target && !sameTeam(g, p.seat, seat) && (dragon || (monster && p.classes.some((c) => c.shared))));
   for (const p of extra) {
     if (monster) yield* deal(g, seat, p.seat, r.total, "Monster", { extra: human });
     if (dragon && has(g, seat, "dragon")) yield* deal(g, seat, p.seat, Math.floor(r.total / 4), "Dragon");
@@ -1099,7 +1121,7 @@ function* turnEnd(g: Game, seat: number): Gen {
     }
     if (c.id === "enchanter") {
       const mine = owned(me).filter((x) => x !== c && mates.some((p) => shareable(g, seat, p.seat).includes(x)));
-      const x = mates.length ? yield* pickClass(g, seat, "Enchanter: players on your team share 1 of your other classes", mine, () => (sharingHurts(g) ? undefined : byShared(mine)[0]), { min: 0 }) : null;
+      const x = mates.length ? yield* pickClass(g, seat, "Enchanter: players on your team share 1 of your other classes", mine, () => (sharingHurts(g, seat) ? undefined : byShared(mine)[0]), { min: 0 }) : null;
       if (x) { mates.forEach((p) => shareClass(g, x.id, p.seat, { until: "turn", by: seat })); say(g, `Enchanter: ${me.name}'s team shares ${CLASSES[x.id].name}.`); yield* beat(g, 600); }
     }
     if (c.id === "pirate") {
@@ -1187,9 +1209,9 @@ function* turn(g: Game, seat: number): Gen {
 export function newGame(seed: number, names: string[]): Game {
   const g: Game = {
     rng: seed | 0, uid: 0, n: 0, phase: "setup", round: 0, turn: 0, starter: 0, classesOn: false,
-    players: names.map((n, seat) => ({ seat, team: seat % 2, name: n, hp: 0, max: 0, classes: [], hand: [], front: [], target: null, untargetable: false })),
+    players: names.map((n, seat) => ({ seat, team: seat % 2, name: n, hp: 0, max: 0, classes: [], hand: [], front: [], target: null })),
     classDeck: [], classDiscard: [], abilityDeck: [], abilityDiscard: [], piles: [], starterRolls: [], roll: null, hit: null,
-    moment: { k: "none" }, usedTurn: [], usedRound: [], fx: [], log: [], shown: null, winner: null,
+    moment: { k: "none" }, usedTurn: [], usedRound: [], fx: [], log: [], tally: names.map(() => ({ dealt: 0, roll: 0, kills: 0, taken: 0, healed: 0, cards: 0, luck: noLuck() })), shown: null, winner: null,
   };
   g.classDeck = shuffle(g, CLASS_LIST.map((c) => c.id));
   g.abilityDeck = shuffle(g, ABILITY_LIST.flatMap((c) => c.copies.map((_, copy) => ({ uid: ++g.uid, id: c.id, copy }))));
@@ -1246,7 +1268,6 @@ export function* play(g: Game): Gen {
     if (decided(g)) break;
     g.roll = null;
     for (const c of working(g, "fishkin")) if (yield* may(g, c, "Fishkin: deal 2 damage to all enemies?", () => true, true)) for (const e of enemies(g, c.owner)) yield* deal(g, c.owner, e, 2, "Fishkin");
-    for (const p of g.players) p.untargetable = false;
   }
   const [a, b] = wiped(g);
   g.winner = a === b ? "draw" : a ? 1 : 0;
