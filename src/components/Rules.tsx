@@ -8,6 +8,7 @@ const WORDS: [string, string][] = [
   ["Spillover", "When you deal more damage than the target has health, the rest moves to the next valid target clockwise, as spillover-damage without an attacker. If no enemies remain, it hits yourself or the next ally clockwise."],
   ["Rollover", "All 6 dice set aside in a damage roll: roll 6 fresh dice and add to the same damage."],
   ["Overcharge", "With a target number above 6 you still roll for 6's. Each 6 counts as your target number."],
+  ["Several target numbers", "Each die adds the target number it matches. With Monk and target number 5, a 5 adds 5 and a 1 adds 1."],
   ["Target", "Your main target is the next living enemy clockwise, unless an effect says otherwise. If it dies, the next living enemy clockwise from it takes over; if it is revived, it is your target again."],
   ["Dead, revive", "At 0 health a player is dead: no attacks, no cards, no damage, no healing. Revive returns them with 1 health, and their classes work again."],
   ["Heal, overheal", "You cannot heal above your starting health. The part that is wasted is overheal."],

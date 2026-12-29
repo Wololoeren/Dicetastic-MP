@@ -926,6 +926,9 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .me.seat { height: auto; min-height: 44px; grid-template-columns: auto minmax(140px, 340px) 1fr; align-items: center; justify-self: center; width: min(960px, 100%); padding-block: 7px; }
 .me .badges { position: static; flex-wrap: wrap; justify-content: flex-end; }
 .board .mine { gap: 20px; padding-top: 10px; }
+/* Only on a phone your classes and ability cards are panels of their own. */
+.cardPanel { display: contents; }
+.cardPanel > h3 { display: none; }
 .board .hand { min-width: calc(var(--small) * 1.4); }
 .board .gameCard.small .gcBody { justify-content: flex-start; }
 .board .gameCard.small .gcAbility { font-size: 0.9em; line-height: 1.18; }
@@ -945,6 +948,7 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .clock.hurry { color: #ff8478; }
 .sum { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 16px; font-size: 16px; }
 .sum b { font-family: var(--display); font-size: 25px; color: var(--gold-0); }
+.sum i { font-style: normal; }
 .sum small { color: var(--text-soft); font-size: 14px; }
 .actRow { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 16px; }
 .actRow .btnGhost { padding: 8px 18px; }
@@ -994,7 +998,7 @@ html:has(.atTable) { scrollbar-gutter: stable; }
   .board { --small: min(158px, 41vw); grid-template: "tray tray" auto "s1 s2" auto "s3 s4" auto "s5 s5" auto "me me" auto "log log" auto / minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
   .board .tray { position: sticky; top: 52px; z-index: 12; height: auto; min-height: 236px; grid-template-rows: auto 1fr auto; gap: 6px; padding: 10px 8px; }
   .rollPart { grid-template-rows: 22px 45px 30px; gap: 6px; }
-  .mySide { margin-right: 0; }
+  .mySide { grid-template-columns: minmax(0, 1fr); margin-right: 0; }
   .logPanel { grid-area: log; width: 100%; height: 220px; min-height: 0; }
   .seat { height: auto; min-height: 148px; padding: 8px 8px 30px; }
   .me.seat { padding-bottom: 8px; }
@@ -1008,10 +1012,20 @@ html:has(.atTable) { scrollbar-gutter: stable; }
   .seat:not(.me) .badges .chip { padding-inline: 6px; font-size: 11px; }
   .badges:has(.aims) .chip:not(.aims) { display: none; }
   .homeSound { top: 30px; right: 24px; }
-  .board .mine { flex-direction: column-reverse; align-items: stretch; gap: 16px; }
-  .board .hand, .board .party { justify-content: safe center; overflow-x: auto; margin: 0 -16px; padding: 14px 16px 20px; min-width: 0; }
-  .hand.many .slot + .slot, .party.many .slot + .slot { margin-left: 6px; }
+  .board .mine { flex-direction: column-reverse; align-items: stretch; gap: 12px; padding: 0 0 12px; }
+  .cardPanel { display: block; min-width: 0; overflow: hidden; border: 1px solid var(--gold-3); border-radius: 12px; background: rgba(12, 7, 4, 0.72); }
+  .cardPanel > h3 { display: block; margin: 0; padding: 5px 12px 0; font: 700 14px var(--display); color: var(--gold-1); }
+  .cardPanel > h3 small { margin-left: 4px; color: var(--text-soft); }
+  /* A third card always peeks out, so it shows that there is more to the side. */
+  .board .hand, .board .party { --small: min(158px, 39vw); justify-content: safe center; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 16px; min-width: 0; padding: 12px 16px 16px; gap: 12px; scrollbar-width: thin; scrollbar-color: var(--gold-3) transparent; }
+  .board .hand .slot, .board .party .slot { flex: none; scroll-snap-align: start; }
+  .hand .slot + .slot, .hand.many .slot + .slot, .party.many .slot + .slot { margin-left: 0; }
   .diceRow { gap: 7px; }
+  /* A damage roll: all of it on one line. */
+  .sum:has(i) { flex-wrap: nowrap; gap: 7px; font-size: 13px; white-space: nowrap; }
+  .sum:has(i) b { font-size: 20px; }
+  .sum:has(i) small { font-size: 11.5px; }
+  .sum:has(small) i { display: none; }
   .die { width: 45px; height: 45px; }
   .tray h3 { font-size: 17px; }
   .trayTail { display: block; grid-row: 3; width: 100%; height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }

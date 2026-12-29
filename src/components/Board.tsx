@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ABILITIES, CLASSES } from "@/game/cards";
-import { alive as living, classLimit, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
+import { alive as living, classLimit, dieDamage, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
 import type { Net } from "@/net/session";
 import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
@@ -138,6 +138,8 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
 
       <div className="mySide">
         <div className="mine">
+          <section className="cardPanel" aria-label="Your classes">
+          <h3>Your classes <small>{me.classes.length}</small></h3>
           <div className={`party${me.classes.length > 3 ? " many" : ""}`} style={{ "--n": me.classes.length } as CSSProperties}>
             {me.classes.map((c) => (
               <div className="slot" key={c.uid}>
@@ -145,6 +147,9 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
               </div>
             ))}
           </div>
+          </section>
+          <section className="cardPanel" aria-label="Your ability cards">
+          <h3>Your ability cards <small>{me.hand?.length ?? 0}</small></h3>
           <div className={`hand${(me.hand?.length ?? 0) > 2 ? " many" : ""}`} style={{ "--n": me.hand?.length ?? 0 } as CSSProperties}>
             {!me.hand?.length && <p className="emptyHand">No ability cards</p>}
             {me.hand?.map((c) => {
@@ -157,6 +162,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
               );
             })}
           </div>
+          </section>
         </div>
         <Seat area="" mine {...seatProps(you)} />
       </div>
@@ -299,11 +305,12 @@ function Sum({ view, dice }: { view: View; dice: number[] }) {
       </p>
     );
   }
+  const ones = r.tn !== 1 && isMatch(game, r, 1) ? dieDamage(game, r, 1) : 0;
   return (
     <p className="sum">
-      <span>Target number <b>{r.tn}</b></span>
+      <span>Target<i> number</i> <b>{r.tn}</b></span>
       <span>Damage <b>{r.total ?? Math.max(0, r.sum + r.perDie * r.count) * r.times}</b></span>
-      {r.tn > 6 && <small>Overcharge: 6{"’"}s count as {r.tn}</small>}
+      {r.tn > 6 ? <small>6{"’"}s count as {r.tn}{ones > 0 && `, 1’s as ${ones}`}</small> : ones > 0 && <small>1{"’"}s count as {ones}</small>}
       {r.rollovers > 0 && <small>Rollover ×{r.rollovers}</small>}
     </p>
   );

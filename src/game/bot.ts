@@ -1,5 +1,5 @@
 /** What a bot would do. It only ever looks at what its own seat may know. */
-import { active, alive, classLimit, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, standIn, validAct } from "./engine";
+import { active, alive, classLimit, dieDamage, freeIdx, isMatch, mainTarget, minSetAside, scoreBonus, standIn, validAct } from "./engine";
 import measuredFits from "./fits.json";
 import { pairAt, type Fits } from "./pairs";
 import measured from "./stats.json";
@@ -93,8 +93,11 @@ function hitting(g: Game, seat: number) {
   const others = foes(g, seat).filter((p) => p.seat !== target);
   if (own(g, seat, "dragon")) times *= 1 + others.length / 4;
   if (own(g, seat, "monster")) times *= 1 + others.filter((p) => p.classes.some((c) => c.shared)).length;
+  const one = team(g, seat, "druid") ? 2 : 1, monk = own(g, seat, "monk") > 0;
+  /** What a die that counts adds on average: with Monk it is as often a 1 as the target number. */
+  const each = (tn: number) => (tn === 1 ? one : monk ? (tn + one) / 2 : tn);
   const faces = (tn: number) => (tn > 1 ? own(g, seat, "monk") : team(g, seat, "goblin")) ? 1 : 0;
-  return { times, human: team(g, seat, "human"), rogue: 3 * team(g, seat, "rogue"), next: 1.7 * own(g, seat, "wizard"), more: (tn: number) => MORE[faces(tn)], q: (tn: number) => (faces(tn) + 1) / 6 };
+  return { times, each, human: team(g, seat, "human"), rogue: 3 * team(g, seat, "rogue"), next: 1.7 * own(g, seat, "wizard"), more: (tn: number) => MORE[faces(tn)], q: (tn: number) => (faces(tn) + 1) / 6 };
 }
 
 /** What an attack-score is worth to this player, with the classes in play. `key` is all it depends on. */
@@ -104,7 +107,7 @@ function scoreWorth(g: Game, seat: number): { key: string; at: (score: number) =
   const pool = enemies.reduce((n, p) => n + p.hp, 0);
   const mates = g.players.filter((p) => p.team === me.team && p !== me);
   const bard = own(g, seat, "bard") * CARD * (1 + mates.filter(alive).length), monk = own(g, seat, "monk") * card;
-  const druid = 1 + team(g, seat, "druid"), vampire = own(g, seat, "vampire"), wounds = me.max - me.hp;
+  const druid = team(g, seat, "druid") > 0, vampire = own(g, seat, "vampire"), wounds = me.max - me.hp;
   const revive = own(g, seat, "cleric") && mates.some((p) => !alive(p)) ? 10 : 0;
   const medusa = own(g, seat, "medusa") ? enemies.reduce((n, p) => n + Math.min(p.hp, 5 * p.classes.length) + 2 * p.classes.length, 0) : 0;
   const hurt = 0.9 - 0.3 * own(g, seat, "devil"), hunter = own(g, seat, "demon-hunter");
@@ -121,7 +124,7 @@ function scoreWorth(g: Game, seat: number): { key: string; at: (score: number) =
     if (score === 31) v += monk;
     if (score >= 37 && medusa) return v + medusa;
     const tn = score - 30, dice = hit.more(tn)[6];
-    const damage = hit.times * (dice * (tn * (tn === 1 ? druid : 1) + hit.human) + hit.rogue * (1 - (1 - hit.q(tn)) ** 6));
+    const damage = hit.times * (dice * (hit.each(tn) + hit.human) + hit.rogue * (1 - (1 - hit.q(tn)) ** 6));
     if (vampire) v += Math.min(wounds, damage / 3) * 0.9;
     if (revive && damage > 5) v += revive;
     return v + Math.min(damage, 1.5 * pool) + dice * hit.next;
@@ -215,8 +218,8 @@ function rerollAll(g: Game): number {
     const { byRank, choose } = attackPlan(g, seat);
     return THROWS[faces.length].reduce((t, { top, p }) => t + p * choose(byRank(top), roll.sum).v, 0) - choose(byRank(faces), roll.sum).v;
   }
-  const hit = hitting(g, seat), more = hit.more(roll.tn), h = faces.filter((v) => isMatch(g, roll, v)).length;
-  return (more[faces.length] - (h ? h + more[faces.length - h] : 0)) * (hit.times * (roll.tn + hit.human) + hit.next);
+  const worths = rollWorth(g);
+  return worths.later(faces.length) - worths.after(faces.filter((v) => isMatch(g, roll, v)), faces.length);
 }
 /** What Warlock's 2 self-inflicted damage costs this player. */
 export function warlockCost(g: Game, seat: number): number {
@@ -227,53 +230,66 @@ export function warlockCost(g: Game, seat: number): number {
 
 /* ---- the damage roll ---- */
 
-/** What rerolling loose dice adds to a damage roll, on average. */
-function damageReroll(g: Game, seat: number): { gain: number; dice: number[] } {
-  const roll = g.roll!, hit = hitting(g, seat), more = hit.more(roll.tn), q = hit.q(roll.tn);
-  const free = freeIdx(roll), loose = free.filter((i) => !isMatch(g, roll, roll.dice[i].v)), h = free.length - loose.length;
-  const after = (k: number) => (k ? k + more[free.length - k] : 0);
-  const m = Math.min(3, loose.length);
-  let v = -after(h);
-  for (let k = 0; k <= m; k++) v += chance(m, k, q) * after(h + k);
-  return { gain: v * (hit.times * (roll.tn + hit.human) + hit.next), dice: loose.slice(0, m) };
+/** What the dice of the damage roll on the table are worth. */
+function rollWorth(g: Game) {
+  const roll = g.roll!, hit = hitting(g, roll.seat), more = hit.more(roll.tn);
+  const gives = (damage: number, dice = 1) => hit.times * (damage + hit.human * dice) + hit.next * dice;
+  const die = (v: number) => gives(dieDamage(g, roll, v)), each = gives(hit.each(roll.tn));
+  const later = (n: number) => more[n] * each;
+  /** Setting aside these faces out of n free dice and rolling on. Without any the roll ends. */
+  const after = (hits: number[], n: number) => (hits.length ? hits.reduce((s, v) => s + die(v), 0) + later(n - hits.length) : 0);
+  const free = freeIdx(roll), loose = free.filter((i) => !isMatch(g, roll, roll.dice[i].v));
+  const hits = free.filter((i) => !loose.includes(i)).map((i) => roll.dice[i].v);
+  return { gives, die, each, later, after, free, loose, hits, q: hit.q(roll.tn), now: after(hits, free.length) };
 }
-/** What one more matching die adds to a damage roll. */
-function assistGain(g: Game, seat: number): number {
-  const roll = g.roll!, hit = hitting(g, seat), more = hit.more(roll.tn), free = freeIdx(roll);
-  const h = free.filter((i) => isMatch(g, roll, roll.dice[i].v)).length;
-  const after = (k: number) => (k ? k + more[free.length - k] : 0);
-  return h < free.length ? (after(h + 1) - after(h)) * hit.times * (roll.tn + hit.human) : 0;
+/** What rerolling loose dice adds to a damage roll, on average. */
+function damageReroll(g: Game): { gain: number; dice: number[] } {
+  const { each, later, free, loose, hits, die, q, now } = rollWorth(g);
+  const m = Math.min(3, loose.length), sure = hits.reduce((s, v) => s + die(v), 0);
+  let v = -now;
+  for (let k = 0; k <= m; k++) if (hits.length + k) v += chance(m, k, q) * (sure + k * each + later(free.length - hits.length - k));
+  return { gain: v, dice: loose.slice(0, m) };
+}
+/** The free die of a damage roll that gains most when it is flipped, if any does. */
+export function bestFlip(g: Game): { gain: number; die?: number } {
+  const roll = g.roll!, { free, after, now } = rollWorth(g);
+  let best: { gain: number; die?: number } = { gain: 0 };
+  for (const i of free) {
+    const faces = free.map((d) => (d === i ? 7 - roll.dice[d].v : roll.dice[d].v)).filter((v) => isMatch(g, roll, v));
+    const gain = after(faces, free.length) - now;
+    if (gain > best.gain + 1e-9) best = { gain, die: i };
+  }
+  return best;
 }
 const subsets = (idx: number[]) => Array.from({ length: 2 ** idx.length }, (_, m) => idx.filter((_, i) => m & (1 << i))).sort((a, b) => a.length - b.length);
 export function damageAct(g: Game, seat: number, acts: Act[]): { act: string; dice: number[] } {
   const roll = g.roll!;
   const has = (id: string) => acts.some((a) => a.id === id);
-  const free = freeIdx(roll);
-  const loose = free.filter((i) => !isMatch(g, roll, roll.dice[i].v));
+  const { free, loose, hits, after, later, gives, die, now } = rollWorth(g);
   const v = (i: number) => roll.dice[i].v;
-  if (has("goblin")) {
+  if (has("goblin") && isMatch(g, roll, 1)) {
     const six = loose.filter((i) => v(i) === 6);
-    if (six.length && isMatch(g, roll, 1)) return { act: "goblin", dice: six };
+    const flipped = (n: number) => after([...hits, ...Array(n).fill(1)], free.length);
+    const n = six.map((_, i) => i + 1).reduce((a, b) => (flipped(b) >= flipped(a) ? b : a), 0);
+    if (n) return { act: "goblin", dice: six.slice(0, n) };
   }
   if (has("cook")) {
-    const i = loose.find((d) => isMatch(g, roll, 7 - v(d)));
-    if (i !== undefined) return { act: "cook", dice: [i] };
+    const flip = bestFlip(g);
+    if (flip.die !== undefined) return { act: "cook", dice: [flip.die] };
   }
-  const more = hitting(g, seat).more(roll.tn), hits = free.length - loose.length;
+  let best = { act: "go", dice: [] as number[] }, top = now;
   // Dice already set aside in this throw keep the roll going, just like a match does.
-  let best = { act: "go", dice: [] as number[] }, top = hits ? hits + more[loose.length] : 0;
   const consider = (act: string, dice: number[], points: number) => {
-    const matches = dice.filter((i) => !loose.includes(i)).length;
-    const x = points / roll.tn + (hits - matches) + more[free.length - dice.length - (hits - matches)];
+    const rest = free.filter((i) => !dice.includes(i) && !loose.includes(i)).map(v);
+    const x = gives(points, dice.length) + rest.reduce((s, f) => s + die(f), 0) + later(free.length - dice.length - rest.length);
     if (x > top) { top = x; best = { act, dice }; }
   };
   if (has("ranger")) for (const s of subsets(free)) if (validAct(roll, "ranger", s)) consider("ranger", s, [0, 0, 0, 6, 10, 15, 21][s.length]);
   if (has("medusa")) for (const s of subsets(loose)) if (validAct(roll, "medusa", s)) consider("medusa", s, roll.tn);
   if (best.act !== "go") return best;
-  const { times, human } = hitting(g, seat);
-  if (has("beast") && loose.length && (hits + 1 + more[loose.length - 1] - top) * times * (roll.tn + human) > CARD) return { act: "beast", dice: [loose[0]] };
+  if (has("beast") && loose.length && gives(roll.tn) + hits.reduce((s, f) => s + die(f), 0) + later(loose.length - 1) - top > CARD) return { act: "beast", dice: [loose[0]] };
   if (has("warlock") && loose.length) {
-    const r = damageReroll(g, seat);
+    const r = damageReroll(g);
     if (r.gain > warlockCost(g, seat)) return { act: "warlock", dice: r.dice };
   }
   return best;
@@ -348,7 +364,7 @@ export function botPlay(g: Game, seat: number, plays: Play[]): Answer | null {
       case "critical-hit": return mine(roll!.seat) && roll!.sum >= 6 && !wins();
       case "dagger": return mine(roll!.seat) && roll!.score! >= 27;
       case "luck": return m.k === "throw" && (mine(roll!.seat) ? 1 : -1) * rerollAll(g) > 3;
-      case "assist": return m.k === "throw" && m.kind === "damage" && freeIdx(roll!).some((i) => !isMatch(g, roll!, roll!.dice[i].v) && isMatch(g, roll!, 7 - roll!.dice[i].v)) && assistGain(g, roll!.seat) >= 8;
+      case "assist": return m.k === "throw" && m.kind === "damage" && bestFlip(g).gain >= 8;
       case "supercharged": return roll!.tn <= 3;
       case "steal": return true;
       case "backstab": return true;

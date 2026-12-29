@@ -8,7 +8,7 @@
  * Wording follows the rules README (Distastic-Rules) and the cards. Where they leave room, docs/RULINGS.md has the reading used.
  */
 import { ABILITIES, ABILITY_LIST, CLASSES, CLASS_LIST } from "./cards";
-import { attackDice, botPlay, byShared, byWorth, cardWorth, damageAct, fit, fitPoints, healTarget, mergeTarget, pileWorth, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost, weakest, worth } from "./bot";
+import { attackDice, bestFlip, botPlay, byShared, byWorth, cardWorth, damageAct, fit, fitPoints, healTarget, mergeTarget, pileWorth, replaceable, reviveTarget, richest, scoreCut, sharingHurts, stealthTarget, warlockCost, weakest, worth } from "./bot";
 import { attackLuck, damageLuck, noLuck } from "./luck";
 import type { AbilityInst, Act, Answer, Ask, ClassInst, Fx, Game, Gen, Opt, Play, Player, Roll } from "./types";
 
@@ -113,6 +113,8 @@ export function minSetAside(g: Game, seat: number, free: number): number {
 }
 
 export const isMatch = (g: Game, r: Roll, v: number) => v === dmgFace(r) || (v === 1 && has(g, r.seat, "monk"));
+/** What setting aside a matching die adds to a damage roll: its own target number. So Monk's 1's add 1, and Druid counts 1's twice. */
+export const dieDamage = (g: Game, r: Roll, v: number) => (v === 1 ? (teamHas(g, g.players[r.seat].team, "druid") ? 2 : 1) : r.tn);
 
 /** Whether these dice may be used for this act. The interface asks the same question. */
 export function validAct(r: Roll, act: string, dice: number[]): boolean {
@@ -720,8 +722,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     case "assist": {
       if (!r) return;
       const free = freeIdx(r);
-      const loose = free.filter((i) => r.kind === "damage" && !isMatch(g, r, r.dice[i].v));
-      const d = yield* pick(g, by, "Assist: flip a die", free.map((i) => ({ id: String(i), label: `Die ${r.dice[i].v}`, die: i })), () => [String(loose.find((i) => isMatch(g, r, 7 - r.dice[i].v)) ?? free[0])]);
+      const d = yield* pick(g, by, "Assist: flip a die", free.map((i) => ({ id: String(i), label: `Die ${r.dice[i].v}`, die: i })), () => [String((r.kind === "damage" ? bestFlip(g).die : undefined) ?? free[0])]);
       flipDice(g, r, d.map(Number), label);
       return;
     }
@@ -1002,8 +1003,7 @@ function* damage(g: Game, seat: number, tn: number): Gen {
       const dice = a?.dice ?? [];
       if (!a || a.act === "go") {
         const hits = freeIdx(r).filter((i) => isMatch(g, r, r.dice[i].v));
-        const double = teamHas(g, me.team, "druid") ? 2 : 1;
-        for (const i of hits) r.sum += r.tn * (r.dice[i].v === 1 ? double : 1);
+        for (const i of hits) r.sum += dieDamage(g, r, r.dice[i].v);
         r.count += hits.length;
         aside += hits.length;
         yield* setAside(g, r, hits);

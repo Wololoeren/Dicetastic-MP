@@ -140,8 +140,10 @@ describe("classes", () => {
     go(g, I.attack(g, 0)); expect(hp(g)).toEqual([30, 20, 30, 25, 30, 30]); expect(g.players[1].classes.every((c) => c.inactive)).toBe(true);
     g.turn = 1; go(g, I.turnStart(g, 1), (a) => ({ pick: [a.options[1].id] })); expect(g.players[1].classes.map((c) => c.inactive)).toEqual([true, false]);
   });
-  test("Monk also matches 1's, Druid counts them 2 times", () => {
-    const g = table({ 0: ["monk"], 2: ["druid"] }); dice(g, 1, 4, 2, 2, 3, 3, 2, 2, 3, 3); go(g, I.damage(g, 0, 4)); expect(hp(g)[1]).toBe(18);
+  test("Monk also matches 1's, which add 1 and not the target number; Druid counts them 2 times", () => {
+    let g = table({ 0: ["monk"] }); dice(g, 1, 5, 1, 2, 3, 3, 2, 2, 3); go(g, I.damage(g, 0, 5)); expect(hp(g)[1]).toBe(30 - 7);
+    g = table({ 0: ["monk"], 2: ["druid"] }); dice(g, 1, 4, 2, 2, 3, 3, 2, 2, 3, 3); go(g, I.damage(g, 0, 4)); expect(hp(g)[1]).toBe(30 - 6);
+    g = table({ 0: ["monk"] }); dice(g, 1, 6, 2, 2, 3, 3, 2, 2, 3, 3); go(g, I.damage(g, 0, 9)); expect(hp(g)[1]).toBe(30 - 10);
   });
   test("Joker swaps with the attacker; Death knight strikes back", () => {
     let g = table({ 0: ["rogue"], 1: ["joker"] }); go(g, I.deal(g, 0, 1, 4, "")); expect(g.players[1].classes[0].id).toBe("rogue"); expect(g.players[0].classes[0].id).toBe("joker");
