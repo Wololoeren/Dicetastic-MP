@@ -34,6 +34,8 @@ Where the prototype's code and the rules README differ, the README wins.
 - **Luck** rerolls *all* free dice, also those which match, instead of up to 3 of your choice. It works on any roll, so also on a good
   throw of an enemy.
 - **Every die adds its own target number.** With more than one target number, as with Monk, a 1 adds 1 and not the other target number.
+- **A shared class goes when the original card is discarded**, for everybody who shares it. When the original only moves to another
+  player, the sharing goes on.
 - **Scope** also deals 3 damage to the chosen player, after the main targets have changed.
 
 ## Open for discussion

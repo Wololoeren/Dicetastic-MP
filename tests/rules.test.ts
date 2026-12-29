@@ -38,7 +38,7 @@ function go(g: Game, gen: Gen<unknown>, script: Script = () => null): string[] {
 }
 const hp = (g: Game) => g.players.map((p) => p.hp);
 const dice = (g: Game, ...d: number[]) => { g.force = d; };
-const borrow = (g: Game, s: number, id: string) => g.players[s].classes.push({ uid: ++g.uid, id, owner: s, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0, shared: { until: "card", by: s } });
+const borrow = (g: Game, s: number, id: string) => g.players[s].classes.push({ uid: ++g.uid, id, owner: s, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0, shared: { of: g.uid, until: "card", by: s } });
 const top = (g: Game) => g.log.map((l) => l.text).join("\n");
 const playIt = (id: string): Script => (a) => { const p = a.plays.find((x) => x.id === id); return p ? { seat: p.seat, play: { uid: p.uid } } : null; };
 
@@ -189,6 +189,17 @@ describe("sharing", () => {
   });
   test("gaining the card itself replaces the shared one", () => {
     const g = table({ 0: ["mage"] }); borrow(g, 0, "ghost"); go(g, I.gainClass(g, 0, "ghost")); expect(g.players[0].classes.map((c) => [c.id, !!c.shared])).toEqual([["mage", false], ["ghost", false]]);
+  });
+  test("a shared class goes for everybody when the original is discarded, but not when it only moves", () => {
+    const g = table({ 0: ["enchanter", "ghost"], 1: ["mage"] }, { 1: ["demote", "mind-games"] }); g.turn = 0; go(g, I.turnEnd(g, 0), first);
+    expect(ids(g, 2)).toEqual(["ghost"]); expect(ids(g, 4)).toEqual(["ghost"]);
+    const play = (id: string) => go(g, I.playCard(g, { seat: 1, play: { uid: g.players[1].hand.find((c) => c.id === id)!.uid } }, true), (a) => ({ pick: [(a.options.find((o) => o.cls === "ghost") ?? a.options.find((o) => o.seat === (a.title.includes("swap it") ? 1 : g.players.findIndex((p) => p.classes.some((c) => c.id === "ghost" && !c.shared)))) ?? a.options[0]).id] }));
+    g.moment = { k: "free" }; play("mind-games"); expect(ids(g, 1)).toEqual(["ghost"]); expect(ids(g, 2)).toEqual(["ghost"]); expect(ids(g, 4)).toEqual(["ghost"]);
+    play("demote"); expect([1, 2, 4].map((s) => ids(g, s))).toEqual([[], [], []]);
+  });
+  test("what Druid shares goes when the original is discarded, and Druid stays", () => {
+    const g = table({ 1: ["mage"] }); go(g, I.gainClass(g, 0, "druid"), (a) => ({ pick: [a.options[0].id] })); expect(ids(g, 0)).toEqual(["druid", "mage"]);
+    I.discardClass(g, g.players[1].classes[0]); expect(ids(g, 0)).toEqual(["druid"]);
   });
   test("what a dead Enchanter shared ends when their turn would start", () => {
     const g = table({ 0: ["enchanter", "ghost"] }); g.turn = 0; go(g, I.turnEnd(g, 0), first); expect(ids(g, 2)).toEqual(["ghost"]);

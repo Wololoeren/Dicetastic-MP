@@ -13,7 +13,7 @@ const WORDS: [string, string][] = [
   ["Dead, revive", "At 0 health a player is dead: no attacks, no cards, no damage, no healing. Revive returns them with 1 health, and their classes work again."],
   ["Heal, overheal", "You cannot heal above your starting health. The part that is wasted is overheal."],
   ["Inactive", "The class card is upside down and does nothing. You may reactivate one at the start of your turn."],
-  ["Share", "You gain the effects of a shared class as if you owned it. It cannot be discarded, removed or transferred."],
+  ["Share", "You gain the effects of a shared class as if you owned it. It cannot be discarded, removed or transferred. When the original card is discarded, it is gone for everybody who shares it."],
   ["Permanent", "Stays until the class is discarded."],
   ["Choose X of Y", "Draw Y cards, keep X, discard the rest."],
   ["Flip", "Turn a die upside down: 1 and 6, 2 and 5, 3 and 4. A flipped die does not count as rolled."],

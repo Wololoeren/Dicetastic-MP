@@ -17,8 +17,8 @@ export interface ClassInst {
   fives: number;
   /** Gained while all classes were disabled: its "when gained" waits for round 1. */
   pending?: boolean;
-  /** A shared class, and what ends the sharing. */
-  shared?: { until: "discard" | "turn" | "card"; by: number };
+  /** A shared class: `of` is the card it is shared from, the rest is what ends the sharing. It also ends when that card is discarded. */
+  shared?: { of: number; until: "discard" | "turn" | "card"; by: number };
 }
 export interface AbilityInst { uid: number; id: string; copy: number }
 export interface Player {

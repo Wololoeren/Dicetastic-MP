@@ -251,11 +251,15 @@ function takeAbility(g: Game): AbilityInst | null {
   return g.abilityDeck.shift() ?? null;
 }
 
-/** Ends sharing whose reason is gone. Nobody has a class twice: whoever gets the card itself loses the shared one. */
+/** Ends sharing whose reason or original card is gone. Nobody has a class twice: whoever gets the card itself loses the shared one. */
 function unshare(g: Game, over: (s: NonNullable<ClassInst["shared"]>) => boolean = () => false) {
   for (const p of g.players) p.classes = p.classes.filter((c) => !c.shared || !p.classes.some((x) => !x.shared && x.id === c.id));
   const inPlay = new Set(g.players.flatMap((p) => p.classes.map((c) => c.uid)));
-  for (const p of g.players) p.classes = p.classes.filter((c) => !c.shared || !(over(c.shared) || (c.shared.until === "discard" && !inPlay.has(c.shared.by))));
+  for (const p of g.players) p.classes = p.classes.filter((c) => {
+    if (!c.shared) return true;
+    if (!inPlay.has(c.shared.of)) { float(g, p.seat, "info", `− ${CLASSES[c.id].name}`); return false; }
+    return !(over(c.shared) || (c.shared.until === "discard" && !inPlay.has(c.shared.by)));
+  });
 }
 function discardClass(g: Game, c: ClassInst) {
   const p = g.players[c.owner];
@@ -273,9 +277,9 @@ function moveClass(g: Game, c: ClassInst, to: number) {
 export const newClass = (g: Game, id: string, owner: number): ClassInst => ({ uid: ++g.uid, id, owner, inactive: false, perm: 0, permHeal: 0, bank: 0, fives: 0 });
 /** The classes of one player which another can share: their own cards, not what they share themselves, and nothing the other already has. */
 const shareable = (g: Game, from: number, to: number) => owned(g.players[from]).filter((c) => !g.players[to].classes.some((x) => x.id === c.id));
-function shareClass(g: Game, id: string, to: number, shared: NonNullable<ClassInst["shared"]>) {
+function shareClass(g: Game, { id, uid }: ClassInst, to: number, shared: Omit<NonNullable<ClassInst["shared"]>, "of">) {
   if (g.players[to].classes.some((c) => c.id === id)) return;
-  g.players[to].classes.push({ ...newClass(g, id, to), shared });
+  g.players[to].classes.push({ ...newClass(g, id, to), shared: { of: uid, ...shared } });
   float(g, to, "info", `Shares ${CLASSES[id].name}`);
 }
 
@@ -307,7 +311,7 @@ function* gained(g: Game, c: ClassInst, late = false): Gen {
       const s = yield* pickClass(g, seat, "Druid: share 1 class of any player", all, () => byWorth(all, g, seat)[0], { min: 0 });
       if (s) {
         say(g, `${name(g, seat)} shares ${CLASSES[s.id].name} with Druid.`);
-        shareClass(g, s.id, seat, { until: "discard", by: c.uid });
+        shareClass(g, s, seat, { until: "discard", by: c.uid });
       }
     }
   }
@@ -826,8 +830,8 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       const from = shareable(g, t, me), to = shareable(g, me, t);
       const theirs = yield* pickClass(g, by, `Symbiosis: share which class of ${name(g, t)}?`, from, () => byWorth(from, g, me)[0]);
       const mine = yield* pickClass(g, by, `Symbiosis: which class does ${name(g, t)} share?`, to, () => byWorth(to, g, t)[0]);
-      if (theirs) { shareClass(g, theirs.id, me, { until: "card", by: me }); say(g, `${name(g, me)} shares ${CLASSES[theirs.id].name} from ${name(g, t)}.`); }
-      if (mine) { shareClass(g, mine.id, t, { until: "card", by: me }); say(g, `${name(g, t)} shares ${CLASSES[mine.id].name} from ${name(g, me)}.`); }
+      if (theirs) { shareClass(g, theirs, me, { until: "card", by: me }); say(g, `${name(g, me)} shares ${CLASSES[theirs.id].name} from ${name(g, t)}.`); }
+      if (mine) { shareClass(g, mine, t, { until: "card", by: me }); say(g, `${name(g, t)} shares ${CLASSES[mine.id].name} from ${name(g, me)}.`); }
     }
   }
 }
@@ -1122,7 +1126,7 @@ function* turnEnd(g: Game, seat: number): Gen {
     if (c.id === "enchanter") {
       const mine = owned(me).filter((x) => x !== c && mates.some((p) => shareable(g, seat, p.seat).includes(x)));
       const x = mates.length ? yield* pickClass(g, seat, "Enchanter: players on your team share 1 of your other classes", mine, () => (sharingHurts(g, seat) ? undefined : byShared(mine)[0]), { min: 0 }) : null;
-      if (x) { mates.forEach((p) => shareClass(g, x.id, p.seat, { until: "turn", by: seat })); say(g, `Enchanter: ${me.name}'s team shares ${CLASSES[x.id].name}.`); yield* beat(g, 600); }
+      if (x) { mates.forEach((p) => shareClass(g, x, p.seat, { until: "turn", by: seat })); say(g, `Enchanter: ${me.name}'s team shares ${CLASSES[x.id].name}.`); yield* beat(g, 600); }
     }
     if (c.id === "pirate") {
       const theirs = mates.flatMap(owned), mine = owned(me);
@@ -1279,4 +1283,4 @@ export function* play(g: Game): Gen {
 const hasGainEffect = (id: string) => ["mage", "halfling", "psychic", "druid"].includes(id);
 
 /** For the rule tests. */
-export const internals = { deal, selfDamage, heal, revive, draw, attack, damage, turn, turnEnd, turnStart, playCard, gainClass };
+export const internals = { deal, selfDamage, heal, revive, draw, attack, damage, turn, turnEnd, turnStart, playCard, gainClass, discardClass };

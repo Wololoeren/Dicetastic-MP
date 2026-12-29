@@ -216,7 +216,7 @@ function ClassNotes({ c, view, net }: { c: ClassInst; view: View; net: Net }) {
   const until = c.shared && { discard: "until Druid is discarded", turn: `until the start of ${g.players[c.shared.by]?.name}’s next turn`, card: `until ${g.players[c.shared.by]?.name} plays another ability card` }[c.shared.until];
   return (
     <>
-      {until && <p className="lead" style={{ margin: 0 }}>Shared {until}.</p>}
+      {until && <p className="lead" style={{ margin: 0 }}>Shared {until}, or until the original card is discarded.</p>}
       {!!c.perm && <p className="lead" style={{ margin: 0 }}>Permanent +{c.perm} to attack-score{c.permHeal ? ` and +${c.permHeal} to Healing` : ""}.</p>}
       {!!c.bank && <p className="lead" style={{ margin: 0 }}>+{c.bank} to attack-score for the next attack.</p>}
       {i >= 0 && AUTO_DEFAULT.includes(c.id) && (
