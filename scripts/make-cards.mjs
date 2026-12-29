@@ -7,6 +7,8 @@ const DATA = new URL("../../Dicetastic/prototype/Data/", import.meta.url);
 const CHANGED = [
   ["Sergeant", "with 6, 5 or 4 dice", "with 6 dice"],
   ["Monster", "any player who have a shared class", "any enemy player who has a shared class"],
+  ["Berserker", "Hand-limit is 1.", "Hand-limit is 1 for all players."],
+  ["Druid", "Share 1 class of any player until this class is discarded when this class is gained.", "Share 1 class of any player when this class is gained, until you no longer have this class."],
   ["Demon", "Draw 1 ability card when any player dies", "Draw 3 ability cards when any player dies"],
   ["Merge", "Steal classes from allies you may not take their last class and you may not take so you have more than 4.", "Take all classes from one ally. That ally then draws that many new classes."],
   ["Stealth", "Make a player untargetable for the rest of this round.", "Choose a player on your team. Everybody who has that player as main target has the next living player of your team clockwise as main target from now on."],

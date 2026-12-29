@@ -59,8 +59,9 @@ function float(g: Game, seat: number, kind: Fx["kind"], text: string) {
   if (g.fx.length > 24) g.fx.shift();
 }
 
-export function handLimit(g: Game, seat: number) {
-  return has(g, seat, "berserker") ? 1 : HAND_LIMIT;
+/** The same for all players. */
+export function handLimit(g: Game) {
+  return working(g, "berserker").length ? 1 : HAND_LIMIT;
 }
 export function classLimit(g: Game, seat: number) {
   return working(g, "goblin").some((c) => c.owner !== seat) ? 2 : Infinity;
@@ -117,10 +118,13 @@ export const isMatch = (g: Game, r: Roll, v: number) => v === dmgFace(r) || (v =
 export const dieDamage = (g: Game, r: Roll, v: number) => (v === 1 ? (teamHas(g, g.players[r.seat].team, "druid") ? 2 : 1) : r.tn);
 
 /** Whether these dice may be used for this act. The interface asks the same question. */
-export function validAct(r: Roll, act: string, dice: number[]): boolean {
+export function validAct(g: Game, act: string, dice: number[]): boolean {
+  const r = g.roll;
+  if (!r) return false;
   if (new Set(dice).size !== dice.length || dice.some((i) => !r.dice[i] || r.dice[i].held)) return false;
   const v = dice.map((i) => r.dice[i].v).sort();
   switch (act) {
+    case "go": return v.every((x) => isMatch(g, r, x));
     case "medusa": return v.length >= 2 && v.reduce((a, b) => a + b, 0) === r.tn;
     case "ranger": return v.length >= 3 && v.every((x, i) => x === i + 1);
     case "goblin": return v.length >= 1 && v.every((x) => x === 6);
@@ -152,7 +156,7 @@ function valid(g: Game, ask: Ask, a: Answer): boolean {
   const act = ask.acts.find((x) => x.id === a.act);
   const dice = a.dice ?? [];
   if (!act || !Array.isArray(dice) || dice.length < act.min || dice.length > act.max) return false;
-  return !dice.length || (!!g.roll && validAct(g.roll, act.id, dice));
+  return !dice.length || validAct(g, act.id, dice);
 }
 /** Asks until there is a valid answer. `make` is called again after every interruption, so it always describes the present. */
 function* ask(g: Game, make: () => Spec | null): Gen<Answer | null> {
@@ -236,8 +240,13 @@ function* window(g: Game, title: () => string, acts: () => (Act & { run: () => G
 
 /* ------------------------------------------------------------------- cards */
 
-function takeClass(g: Game): string | null {
+/** The class on top of the deck, which is made anew from the discard pile when it runs out. */
+function topClass(g: Game): string | undefined {
   if (!g.classDeck.length) g.classDeck = shuffle(g, g.classDiscard.splice(0));
+  return g.classDeck[0];
+}
+function takeClass(g: Game): string | null {
+  topClass(g);
   return g.classDeck.shift() ?? null;
 }
 /** The top class for this player, unseen. Simulations count these: the shuffle makes them a fair sample. */
@@ -257,8 +266,9 @@ function unshare(g: Game, over: (s: NonNullable<ClassInst["shared"]>) => boolean
   const inPlay = new Set(g.players.flatMap((p) => p.classes.map((c) => c.uid)));
   for (const p of g.players) p.classes = p.classes.filter((c) => {
     if (!c.shared) return true;
-    if (!inPlay.has(c.shared.of)) { float(g, p.seat, "info", `− ${CLASSES[c.id].name}`); return false; }
-    return !(over(c.shared) || (c.shared.until === "discard" && !inPlay.has(c.shared.by)));
+    // Druid's sharing also ends when Druid moves to another player.
+    if (!inPlay.has(c.shared.of) || (c.shared.until === "discard" && !p.classes.some((x) => x.uid === c.shared!.by))) { float(g, p.seat, "info", `− ${CLASSES[c.id].name}`); return false; }
+    return !over(c.shared);
   });
 }
 function discardClass(g: Game, c: ClassInst) {
@@ -321,10 +331,13 @@ function* gained(g: Game, c: ClassInst, late = false): Gen {
     if (o.owner === seat && active(g, o)) yield* heal(g, seat, seat, Math.floor(CLASSES[c.id].hp / 2), "Ooze");
   }
 }
+/** Stops at a class drawn before: Beast-Master, discarded against Ooze and the last one left to draw, would come back forever. */
 function* drawClasses(g: Game, seat: number, upTo: number): Gen {
-  while (g.players[seat].classes.length < upTo && alive(g.players[seat])) {
+  const before = new Set<string>();
+  while (g.players[seat].classes.length < upTo && alive(g.players[seat]) && !before.has(topClass(g) ?? "")) {
     const id = drawnClass(g, seat);
     if (!id) return;
+    before.add(id);
     yield* gainClass(g, seat, id);
   }
 }
@@ -995,18 +1008,21 @@ function* damage(g: Game, seat: number, tn: number): Gen {
       const a = !freeIdx(r).length ? null : yield* ask(g, () => {
         const acts = options();
         const cards = playable(g, seat, false);
-        if (!alive(me) || (!acts.length && !cards.length)) return null;
         const hits = freeIdx(r).filter((i) => isMatch(g, r, r.dice[i].v)).length;
-        const go: Act = { id: "go", label: hits ? `Set aside ${hits}` : aside ? "Roll on" : "Done", min: 0, max: 0, main: true };
+        // At least one die which matches is set aside in every throw. With only that one there is nothing to choose.
+        if (!alive(me) || (!acts.length && !cards.length && hits < (aside ? 1 : 2))) return null;
+        const go: Act = { id: "go", label: hits > 1 ? `Set aside all ${hits}` : hits ? "Set aside 1" : aside ? "Roll on" : "Done", min: 0, max: hits, main: true };
+        if (aside && hits) acts.unshift({ id: "on", label: "Roll on without them", min: 0, max: 0 });
         return {
-          kind: "act", seats: [seat], safe: true, title: "Damage roll", text: `Target number ${r.tn}`, acts: [go, ...acts],
-          bot: () => botPlay(g, seat, cards) ?? { seat, ...damageAct(g, seat, acts) },
+          kind: "act", seats: [seat], safe: true, title: "Damage roll", text: hits > 1 ? "Set aside all that match, or tap those you want." : `Target number ${r.tn}`, acts: [go, ...acts],
+          bot: () => botPlay(g, seat, cards) ?? { seat, ...damageAct(g, seat, acts, aside > 0) },
         };
       });
       if (!alive(me)) return;
       const dice = a?.dice ?? [];
+      if (a?.act === "on") break;
       if (!a || a.act === "go") {
-        const hits = freeIdx(r).filter((i) => isMatch(g, r, r.dice[i].v));
+        const hits = dice.length ? dice : freeIdx(r).filter((i) => isMatch(g, r, r.dice[i].v));
         for (const i of hits) r.sum += dieDamage(g, r, r.dice[i].v);
         r.count += hits.length;
         aside += hits.length;
@@ -1152,7 +1168,7 @@ function* turnEnd(g: Game, seat: number): Gen {
   g.moment = { k: "end", seat };
   yield* window(g, () => `End of ${me.name}'s turn`);
   g.moment = { k: "none" };
-  while (alive(me) && me.hand.length > handLimit(g, seat)) yield* discardAbility(g, seat, `Hand-limit ${handLimit(g, seat)}: discard an ability card`);
+  while (alive(me) && me.hand.length > handLimit(g)) yield* discardAbility(g, seat, `Hand-limit ${handLimit(g)}: discard an ability card`);
   while (alive(me) && owned(me).length > classLimit(g, seat)) {
     const mine = owned(me);
     const c = yield* pickClass(g, seat, "Class-limit 2: discard a class", mine, () => byWorth(mine, g).at(-1));

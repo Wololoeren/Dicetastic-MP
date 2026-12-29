@@ -26,6 +26,8 @@ Where the prototype's code and the rules README differ, the README wins.
   bot games a team which started with that Sergeant won about 70%, far more than with any other class.
 
 - **Monster** only has *enemies* with a shared class as additional targets. The original card says "any player", allies included.
+- **Berserker's** hand-limit of 1 is for all players, on both teams. It stops while Berserker's player is dead or the class is inactive.
+  The original card only says "Hand-limit is 1".
 - **Demon** draws 3 ability cards when any player dies, instead of 1.
 - **Merge** takes all classes from one ally, who then draws that many new classes. It has no limit of 4. The original card steals classes
   from allies, but never the last one and up to 4. Classes which are shared with the ally are not taken and do not count.
@@ -36,6 +38,8 @@ Where the prototype's code and the rules README differ, the README wins.
 - **Every die adds its own target number.** With more than one target number, as with Monk, a 1 adds 1 and not the other target number.
 - **A shared class goes when the original card is discarded**, for everybody who shares it. When the original only moves to another
   player, the sharing goes on.
+- **What Druid shares ends when Druid changes hands**, and not only when it is discarded. The new owner shares nothing: moving a class
+  is not gaining it.
 - **Scope** also deals 3 damage to the chosen player, after the main targets have changed.
 
 ## Open for discussion
@@ -60,6 +64,8 @@ Where the prototype's code and the rules README differ, the README wins.
 
 ## Dice
 
+- In a damage roll you set aside at least 1 die that matches in every throw, and choose whether to throw the others again. After a
+  combination of Medusa or Ranger, or Beast-Master's die, you may roll on without setting aside more.
 - Luck and Assist only change dice that are not set aside yet.
 - Druid's 1's in a combination count as +1.
 - Shaman draws for each die. Cook flips one rolled die per throw.
@@ -68,6 +74,8 @@ Where the prototype's code and the rules README differ, the README wins.
 
 ## Classes and cards
 
+- Dual class and Triple class never give the same class twice. Beast-Master, discarded against Ooze and the last class left to draw,
+  would otherwise come back forever.
 - "When gained" effects of a class from the draft (Mage, Halfling, Psychic, Druid) wait for round 1, when classes are enabled.
 - Moving a class (swap, give, steal, Joker) is not gaining it.
 - Shared classes cannot be discarded or swapped, and do not count for a class-limit.

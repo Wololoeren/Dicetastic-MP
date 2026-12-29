@@ -89,6 +89,13 @@ test("a class is worth more with the right allies, and less against its counter"
   expect(fitPoints(table({ 1: ["druid"] }), "shaman", 0)).toBeCloseTo(-fitPoints(table({ 1: ["shaman"] }), "druid", 0));
   expect(byWorth(g.players[4].classes, g).length).toBe(1);
 });
+test("a damage roll sets aside every target number, but Monk throws a 1 again when the target number is high", () => {
+  const plain = table(), monk = table({ 0: ["monk"] });
+  roll(plain, "damage", [5, 5, 5, 2, 2, 2], { tn: 5 }); expect(damageAct(plain, 0, [])).toEqual({ act: "go", dice: [] });
+  roll(monk, "damage", [6, 1, 1, 2, 2, 2], { tn: 9 }); expect(damageAct(monk, 0, [])).toEqual({ act: "go", dice: [0] });
+  roll(monk, "damage", [1, 1, 3, 3, 4, 4], { tn: 9 }); expect(damageAct(monk, 0, []).dice).toHaveLength(1);
+  roll(monk, "damage", [1, 2, 3, 3, 4, 4], { tn: 9 }); expect(damageAct(monk, 0, [], true)).toEqual({ act: "on", dice: [] });
+});
 test("with Monk a 1 is worth less than the target number, so Cook turns it into a 6", () => {
   const g = table({ 0: ["monk", "cook"] }), acts = [{ id: "cook", label: "", min: 1, max: 1 }];
   roll(g, "damage", [1, 6, 3, 3, 2, 2], { tn: 9 }); expect(damageAct(g, 0, acts)).toEqual({ act: "cook", dice: [0] });

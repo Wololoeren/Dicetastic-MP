@@ -101,6 +101,8 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const freeDice = g.roll ? freeIdx(g.roll) : [];
   const diePick = ask?.kind === "pick" && ask.options.some((o) => o.die !== undefined) ? ask : null;
   const choosing = !!diePick || (ask?.kind === "act" && ask.acts.some((a) => a.max > 0));
+  /** In a damage roll without other things to do, only dice that match can be chosen. */
+  const canChoose = (i: number) => choosing && freeDice.includes(i) && (!!diePick || !!ask?.acts.some((a) => a.max > 0 && (a.id !== "go" || validAct(game, "go", [i]))));
   const zoomed = zoom && "cls" in zoom && zoom.uid !== undefined ? g.players.flatMap((p) => p.classes).find((c) => c.uid === zoom.uid) : undefined;
 
   return (
@@ -117,7 +119,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
                 <div className="diceRow">
                   {g.roll.dice.map((d, i) => (
                     <DieFace key={i} die={d} index={i} throws={g.roll!.throws} selected={dice.includes(i)} hit={d.hit || (g.roll!.kind === "damage" && !d.held && g.roll!.throws > 0 && isMatch(game, g.roll!, d.v))}
-                      onClick={choosing && freeDice.includes(i) ? () => setDice(dice.includes(i) ? dice.filter((x) => x !== i) : [...dice, i]) : undefined} />
+                      onClick={canChoose(i) ? () => setDice(dice.includes(i) ? dice.filter((x) => x !== i) : [...dice, i]) : undefined} />
                   ))}
                 </div>
                 <Sum view={view} dice={ask?.kind === "act" ? dice : []} />
@@ -213,7 +215,7 @@ function ClassNotes({ c, view, net }: { c: ClassInst; view: View; net: Net }) {
     [order[i], order[i + by]] = [order[i + by], order[i]];
     net.interrupt({ order });
   };
-  const until = c.shared && { discard: "until Druid is discarded", turn: `until the start of ${g.players[c.shared.by]?.name}’s next turn`, card: `until ${g.players[c.shared.by]?.name} plays another ability card` }[c.shared.until];
+  const until = c.shared && { discard: "until Druid is discarded or changes hands", turn: `until the start of ${g.players[c.shared.by]?.name}’s next turn`, card: `until ${g.players[c.shared.by]?.name} plays another ability card` }[c.shared.until];
   return (
     <>
       {until && <p className="lead" style={{ margin: 0 }}>Shared {until}, or until the original card is discarded.</p>}
@@ -262,7 +264,7 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
   const game = g as unknown as Game;
   const dead = g.phase !== "setup" && !alive(p);
   const limit = g.phase === "play" ? classLimit(game, seat) : Infinity;
-  const hand = g.phase === "play" ? handLimit(game, seat) : 3;
+  const hand = g.phase === "play" ? handLimit(game) : 3;
   return (
     <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined} data-seat={seat}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") onLook(seat); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") onLook(null); }}
@@ -338,8 +340,8 @@ function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View
       <div className="actRow">
         {ask.acts.map((a) => {
           const n = a.max === 0 ? [] : dice;
-          const ok = n.length >= a.min && n.length <= a.max && (!n.length || validAct(g.roll!, a.id, n));
-          return <button key={a.id} type="button" className={a.main ? "btnEpic" : "btnGhost"} title={a.hint} disabled={!ok} onClick={() => send({ act: a.id, dice: n })}>{a.label}{a.id === "set" && dice.length ? ` ${dice.length}` : ""}</button>;
+          const ok = n.length >= a.min && n.length <= a.max && (!n.length || validAct(game, a.id, n));
+          return <button key={a.id} type="button" className={a.main ? "btnEpic" : "btnGhost"} title={a.hint} disabled={!ok} onClick={() => send({ act: a.id, dice: n })}>{a.id === "go" && n.length ? `Set aside ${n.length}` : a.label}{a.id === "set" && dice.length ? ` ${dice.length}` : ""}</button>;
         })}
       </div>
       {ask.acts.some((a) => a.hint) && <p className="trayNote">{ask.acts.filter((a) => a.hint).map((a) => `${a.label.split(":")[0]}: ${a.hint}`).join(" ")}</p>}

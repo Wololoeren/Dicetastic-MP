@@ -18,7 +18,7 @@ const WORDS: [string, string][] = [
   ["Choose X of Y", "Draw Y cards, keep X, discard the rest."],
   ["Flip", "Turn a die upside down: 1 and 6, 2 and 5, 3 and 4. A flipped die does not count as rolled."],
   ["Steal", "Take a random card from another player."],
-  ["Limits", "The hand-limit is 3. Whoever is over a hand- or class-limit discards down to it at the end of their turn."],
+  ["Limits", "The hand-limit is 3, or 1 for all players while a Berserker is in play. Whoever is over a hand- or class-limit discards down to it at the end of their turn."],
 ];
 
 export default function Rules({ onClose }: { onClose: () => void }) {
@@ -33,7 +33,7 @@ export default function Rules({ onClose }: { onClose: () => void }) {
         <p>Roll 6 dice. After each throw, set aside at least 1 die and throw the rest again, until all are set aside. Their sum is your attack-score.</p>
         <p><b>Below 30:</b> take the difference as self-inflicted damage. <b>Exactly 30:</b> draw 1 ability card. <b>Above 30:</b> make a damage roll. Your target number is your attack-score − 30.</p>
         <h3>Damage roll</h3>
-        <p>Roll 6 dice and set aside every die that matches your target number. Throw the rest again until no more target numbers appear. The sum of the set-aside dice is the damage to your target.</p>
+        <p>Roll 6 dice and set aside at least 1 die that matches your target number. Throw the rest again until no more target numbers appear. You may throw matching dice again too, but usually it is best to set them all aside. The sum of the set-aside dice is the damage to your target.</p>
         <h3>At this table</h3>
         <p>When something happens that you could respond to, the game waits for you: play a card, use an Active or pass. First played, first executed. Bots take empty seats, and the seats of players who lose their connection until they are back.</p>
         <h3>Glossary</h3>

@@ -66,16 +66,38 @@ const THROWS: { top: number[]; p: number }[][] = [[]];
   }
 }
 const CHOOSE = [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1], [1, 5, 10, 10, 5, 1], [1, 6, 15, 20, 15, 6, 1]];
-const chance = (n: number, k: number, q: number) => CHOOSE[n][k] * q ** k * (1 - q) ** (n - k);
-/** How many dice a damage roll still sets aside on average when n dice are thrown, by the number of faces that count. */
-const MORE = [1, 2].map((faces) => {
-  const e = Array(7).fill(0);
+/**
+ * What a damage roll is still worth when n dice are thrown, and how many dice it still sets aside, with the best choice of dice in every
+ * throw. A die which matches counts as 1; `second` is what a second face that matches is worth next to it, if there is one.
+ */
+const PLANS = new Map<number, { v: number[]; n: number[] }>();
+function plan(second = 0) {
+  const r = Math.round(second * 1000) / 1000;
+  const known = PLANS.get(r);
+  if (known) return known;
+  const v = Array(7).fill(0), n = Array(7).fill(0);
   for (let round = 0; round < 60; round++) {
-    for (let n = 1; n <= 6; n++) { e[n] = 0; for (let k = 1; k <= n; k++) e[n] += chance(n, k, faces / 6) * (k + e[n - k]); }
-    e[0] = e[6]; // Rollover
+    for (let dice = 1; dice <= 6; dice++) {
+      let value = 0, count = 0;
+      for (let i = 0; i <= dice; i++) for (let j = 0; j <= (r ? dice - i : 0); j++) {
+        if (!(i + j)) continue;
+        const p = CHOOSE[dice][i] * CHOOSE[dice - i][j] * (1 / 6) ** (i + j) * (r ? 4 / 6 : 5 / 6) ** (dice - i - j);
+        let best = -Infinity, taken = 0;
+        for (let k = 1; k <= i + j; k++) {
+          const x = Math.min(k, i) + r * Math.max(0, k - i) + v[dice - k];
+          if (x >= best) { best = x; taken = k; }
+        }
+        value += p * best;
+        count += p * (taken + n[dice - taken]);
+      }
+      v[dice] = value;
+      n[dice] = count;
+    }
+    v[0] = v[6]; n[0] = n[6]; // Rollover
   }
-  return e;
-});
+  PLANS.set(r, { v, n });
+  return { v, n };
+}
 
 /** Everything below is counted in health: one point is one damage dealt, or one damage less taken. */
 const CARD = 4;
@@ -94,10 +116,16 @@ function hitting(g: Game, seat: number) {
   if (own(g, seat, "dragon")) times *= 1 + others.length / 4;
   if (own(g, seat, "monster")) times *= 1 + others.filter((p) => p.classes.some((c) => c.shared)).length;
   const one = team(g, seat, "druid") ? 2 : 1, monk = own(g, seat, "monk") > 0;
-  /** What a die that counts adds on average: with Monk it is as often a 1 as the target number. */
-  const each = (tn: number) => (tn === 1 ? one : monk ? (tn + one) / 2 : tn);
-  const faces = (tn: number) => (tn > 1 ? own(g, seat, "monk") : team(g, seat, "goblin")) ? 1 : 0;
-  return { times, each, human: team(g, seat, "human"), rogue: 3 * team(g, seat, "rogue"), next: 1.7 * own(g, seat, "wizard"), more: (tn: number) => MORE[faces(tn)], q: (tn: number) => (faces(tn) + 1) / 6 };
+  /** What the face of the target number adds, and a second face that counts, if there is one: Monk's 1, or Goblin's 6 flipped to a 1. */
+  const main = (tn: number) => (tn === 1 ? one : tn), second = (tn: number) => ((tn > 1 ? monk : team(g, seat, "goblin")) ? one : 0);
+  const human = team(g, seat, "human"), next = 1.7 * own(g, seat, "wizard");
+  const gives = (damage: number, dice = 1) => times * (damage + human * dice) + next * dice;
+  /** The best way to go on with a damage roll with this target number, in points, by the number of dice thrown. */
+  const later = (tn: number) => {
+    const die = gives(main(tn)), p = plan(second(tn) ? gives(second(tn)) / die : 0);
+    return { points: (n: number) => p.v[n] * die, dice: p.n };
+  };
+  return { times, gives, later, human, next, rogue: 3 * team(g, seat, "rogue"), q: (tn: number) => (second(tn) ? 2 : 1) / 6 };
 }
 
 /** What an attack-score is worth to this player, with the classes in play. `key` is all it depends on. */
@@ -123,8 +151,8 @@ function scoreWorth(g: Game, seat: number): { key: string; at: (score: number) =
     if (score === 30) return v + card;
     if (score === 31) v += monk;
     if (score >= 37 && medusa) return v + medusa;
-    const tn = score - 30, dice = hit.more(tn)[6];
-    const damage = hit.times * (dice * (hit.each(tn) + hit.human) + hit.rogue * (1 - (1 - hit.q(tn)) ** 6));
+    const tn = score - 30, roll = hit.later(tn), dice = roll.dice[6];
+    const damage = roll.points(6) - dice * hit.next + hit.times * hit.rogue * (1 - (1 - hit.q(tn)) ** 6);
     if (vampire) v += Math.min(wounds, damage / 3) * 0.9;
     if (revive && damage > 5) v += revive;
     return v + Math.min(damage, 1.5 * pool) + dice * hit.next;
@@ -230,25 +258,32 @@ export function warlockCost(g: Game, seat: number): number {
 
 /* ---- the damage roll ---- */
 
-/** What the dice of the damage roll on the table are worth. */
-function rollWorth(g: Game) {
-  const roll = g.roll!, hit = hitting(g, roll.seat), more = hit.more(roll.tn);
-  const gives = (damage: number, dice = 1) => hit.times * (damage + hit.human * dice) + hit.next * dice;
-  const die = (v: number) => gives(dieDamage(g, roll, v)), each = gives(hit.each(roll.tn));
-  const later = (n: number) => more[n] * each;
-  /** Setting aside these faces out of n free dice and rolling on. Without any the roll ends. */
-  const after = (hits: number[], n: number) => (hits.length ? hits.reduce((s, v) => s + die(v), 0) + later(n - hits.length) : 0);
+/** What the dice of the damage roll on the table are worth. `aside`: dice are already set aside in this throw, so it may go on without more. */
+function rollWorth(g: Game, aside = false) {
+  const roll = g.roll!, { gives, later: from } = hitting(g, roll.seat), later = from(roll.tn).points;
+  const die = (v: number) => gives(dieDamage(g, roll, v));
+  /** How many of these matching faces to set aside out of n free dice, best first, and what that and the rest of the roll are worth. */
+  const keep = (faces: number[], n: number, least = 1) => {
+    let best = least ? { v: 0, k: 0 } : { v: later(n), k: 0 }, sum = 0;
+    [...faces].sort((a, b) => die(b) - die(a)).forEach((f, i) => {
+      sum += die(f);
+      const v = sum + later(n - i - 1);
+      if (v >= best.v) best = { v, k: i + 1 };
+    });
+    return best;
+  };
+  const after = (faces: number[], n: number) => keep(faces, n, aside ? 0 : 1).v;
   const free = freeIdx(roll), loose = free.filter((i) => !isMatch(g, roll, roll.dice[i].v));
-  const hits = free.filter((i) => !loose.includes(i)).map((i) => roll.dice[i].v);
-  return { gives, die, each, later, after, free, loose, hits, q: hit.q(roll.tn), now: after(hits, free.length) };
+  const matching = free.filter((i) => !loose.includes(i)).sort((a, b) => die(roll.dice[b].v) - die(roll.dice[a].v));
+  const hits = matching.map((i) => roll.dice[i].v);
+  return { gives, later, keep, after, free, loose, matching, hits, now: after(hits, free.length) };
 }
 /** What rerolling loose dice adds to a damage roll, on average. */
-function damageReroll(g: Game): { gain: number; dice: number[] } {
-  const { each, later, free, loose, hits, die, q, now } = rollWorth(g);
-  const m = Math.min(3, loose.length), sure = hits.reduce((s, v) => s + die(v), 0);
-  let v = -now;
-  for (let k = 0; k <= m; k++) if (hits.length + k) v += chance(m, k, q) * (sure + k * each + later(free.length - hits.length - k));
-  return { gain: v, dice: loose.slice(0, m) };
+function damageReroll(g: Game, aside: boolean): { gain: number; dice: number[] } {
+  const { after, free, loose, hits, now } = rollWorth(g, aside);
+  const m = Math.min(3, loose.length);
+  const v = THROWS[m].reduce((s, { top, p }) => s + p * after([...hits, ...top.filter((f) => isMatch(g, g.roll!, f))], free.length), 0);
+  return { gain: v - now, dice: loose.slice(0, m) };
 }
 /** The free die of a damage roll that gains most when it is flipped, if any does. */
 export function bestFlip(g: Game): { gain: number; die?: number } {
@@ -262,10 +297,10 @@ export function bestFlip(g: Game): { gain: number; die?: number } {
   return best;
 }
 const subsets = (idx: number[]) => Array.from({ length: 2 ** idx.length }, (_, m) => idx.filter((_, i) => m & (1 << i))).sort((a, b) => a.length - b.length);
-export function damageAct(g: Game, seat: number, acts: Act[]): { act: string; dice: number[] } {
+export function damageAct(g: Game, seat: number, acts: Act[], aside = false): { act: string; dice: number[] } {
   const roll = g.roll!;
   const has = (id: string) => acts.some((a) => a.id === id);
-  const { free, loose, hits, after, later, gives, die, now } = rollWorth(g);
+  const { free, loose, matching, hits, after, keep, gives, now } = rollWorth(g, aside);
   const v = (i: number) => roll.dice[i].v;
   if (has("goblin") && isMatch(g, roll, 1)) {
     const six = loose.filter((i) => v(i) === 6);
@@ -277,19 +312,21 @@ export function damageAct(g: Game, seat: number, acts: Act[]): { act: string; di
     const flip = bestFlip(g);
     if (flip.die !== undefined) return { act: "cook", dice: [flip.die] };
   }
-  let best = { act: "go", dice: [] as number[] }, top = now;
+  // At least one die that matches, and all of them unless the roll is worth more with some thrown again.
+  const { k } = keep(hits, free.length, aside ? 0 : 1);
+  const go = { act: k || !hits.length ? "go" : "on", dice: k < hits.length ? matching.slice(0, k) : [] };
+  let best = go, top = now;
   // Dice already set aside in this throw keep the roll going, just like a match does.
   const consider = (act: string, dice: number[], points: number) => {
-    const rest = free.filter((i) => !dice.includes(i) && !loose.includes(i)).map(v);
-    const x = gives(points, dice.length) + rest.reduce((s, f) => s + die(f), 0) + later(free.length - dice.length - rest.length);
+    const x = gives(points, dice.length) + keep(matching.filter((i) => !dice.includes(i)).map(v), free.length - dice.length, 0).v;
     if (x > top) { top = x; best = { act, dice }; }
   };
-  if (has("ranger")) for (const s of subsets(free)) if (validAct(roll, "ranger", s)) consider("ranger", s, [0, 0, 0, 6, 10, 15, 21][s.length]);
-  if (has("medusa")) for (const s of subsets(loose)) if (validAct(roll, "medusa", s)) consider("medusa", s, roll.tn);
-  if (best.act !== "go") return best;
-  if (has("beast") && loose.length && gives(roll.tn) + hits.reduce((s, f) => s + die(f), 0) + later(loose.length - 1) - top > CARD) return { act: "beast", dice: [loose[0]] };
+  if (has("ranger")) for (const s of subsets(free)) if (validAct(g, "ranger", s)) consider("ranger", s, [0, 0, 0, 6, 10, 15, 21][s.length]);
+  if (has("medusa")) for (const s of subsets(loose)) if (validAct(g, "medusa", s)) consider("medusa", s, roll.tn);
+  if (best !== go) return best;
+  if (has("beast") && loose.length && gives(roll.tn) + keep(hits, free.length - 1, 0).v - top > CARD) return { act: "beast", dice: [loose[0]] };
   if (has("warlock") && loose.length) {
-    const r = damageReroll(g);
+    const r = damageReroll(g, aside);
     if (r.gain > warlockCost(g, seat)) return { act: "warlock", dice: r.dice };
   }
   return best;

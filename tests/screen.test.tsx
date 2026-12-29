@@ -38,7 +38,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) test(`somebody who does random thin
     else if (a.kind === "pick") t.answer(0, a.group, { seat: 0, pick: some(a.options.map((o) => o.id), a.min, a.max) });
     else {
       const act = one(a.acts), dice = act.max ? some(freeIdx(v.g.roll!), act.min, act.max) : [];
-      if (!dice.length || validAct(v.g.roll!, act.id, dice)) t.answer(0, a.group, { seat: 0, act: act.id, dice });
+      if (!dice.length || validAct(v.g as unknown as Game, act.id, dice)) t.answer(0, a.group, { seat: 0, act: act.id, dice });
     }
   }
   expect(t.over).toBe(true);

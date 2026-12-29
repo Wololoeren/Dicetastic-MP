@@ -1,7 +1,7 @@
 # Dicetastic
 
 The multiplayer game of **Dicetastic**, vanilla set: 3 against 3, six dice, 55 classes and a deck of 55 ability cards. Host a
-table and share its code, join with a code, or view the cards. Bots take empty seats and play for anyone who disconnects.
+table and share its code or QR code, join with a code, or view the cards. Bots take empty seats and play for anyone who disconnects.
 
 **App:** <https://wololoeren.github.io/Dicetastic-MP/> *(once GitHub Pages is switched on)*
 

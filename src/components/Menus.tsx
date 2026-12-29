@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
+import QrCode from "./QrCode";
 
 export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net; sound: ReactNode; onCards: () => void; /** Only in developer mode. */ onStatistics?: () => void; onRules: () => void }) {
   const s = net.state;
@@ -54,16 +55,19 @@ export function LobbyScreen({ net }: { net: Net }) {
   const [copied, setCopied] = useState(false);
   if (!lobby) return null;
   const bots = lobby.seats.filter((s) => s.kind === "open").length;
+  const link = `${window.location.origin}${window.location.pathname}?join=${lobby.code}`;
   const copy = async () => {
-    const link = `${window.location.origin}${window.location.pathname}?join=${lobby.code}`;
     try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt("Copy this link", link); }
   };
   return (
     <section className="lobby">
-      <div>
-        <p className="eyebrow">Code</p>
-        <p className="bigCode goldText">{lobby.code}</p>
-        <button type="button" className="btnGhost" onClick={copy}>{copied ? "Link copied" : "Copy invitation link"}</button>
+      <div className="invite">
+        <div>
+          <p className="eyebrow">Code</p>
+          <p className="bigCode goldText">{lobby.code}</p>
+          <button type="button" className="btnGhost" onClick={copy}>{copied ? "Link copied" : "Copy invitation link"}</button>
+        </div>
+        {host && <figure><QrCode text={link} label={`QR code to join table ${lobby.code}`} /><figcaption>Scan with a phone to join</figcaption></figure>}
       </div>
       <div className="teams">
         {[0, 1].map((team) => (
