@@ -1072,6 +1072,20 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .tray .champion { font-size: clamp(28px, 3.4vw, 48px); text-align: center; overflow-wrap: anywhere; }
 .gameStats .top { font-weight: 700; color: var(--gold-0); }
 .statsNote { max-width: 62ch; margin: 14px auto 0; font-size: 14px; text-align: center; color: var(--text-soft); }
+.titles { width: 100%; }
+.titles ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.titles li { padding: 10px 12px 11px; border-radius: 10px; text-align: left; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 0 0 1px var(--gold-4); }
+.titles .rank3 { box-shadow: inset 0 0 0 1px var(--gold-1); }
+.titles .mvp { background: linear-gradient(160deg, rgba(214, 172, 82, 0.34), rgba(0, 0, 0, 0.4) 70%); box-shadow: inset 0 0 0 2px var(--gold-1); }
+.titles p { margin: 0; }
+.titleWho { display: flex; align-items: center; gap: 8px; font: 700 14px var(--display); }
+.crowns { margin-left: auto; display: inline-flex; gap: 2px; }
+.crowns span { display: inline-flex; color: rgba(214, 172, 82, 0.25); }
+.crowns .on { color: var(--gold-1); }
+.crowns .icon { width: 14px; height: 14px; }
+.titles h3 { margin: 3px 0 2px; font: 700 19px/1.2 var(--display); color: var(--gold-0); }
+.titleQuote { font-style: italic; font-size: 15px; line-height: 1.35; }
+.titles .titleWhy { margin-top: 4px; font-size: 13px; color: var(--text-soft); }
 .uses { width: 100%; }
 .uses h3 { text-align: center; }
 .usesTeams { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px 22px; margin-top: 8px; text-align: left; }

@@ -66,6 +66,34 @@ export type Moment =
   | { k: "end"; seat: number };
 export interface Fx { n: number; seat: number; kind: "hurt" | "heal" | "block" | "info"; text: string }
 export interface LogLine { n: number; text: string; turn?: boolean; only?: number }
+/** More of what one player did, for the titles at the end. */
+export interface Deeds {
+  /** Damage prevented, and how often that saved somebody else's life. */
+  blocked: number; saves: number;
+  /** Extra-damage added by the classes of this player. */
+  extra: number;
+  /** Self-inflicted damage taken. */
+  self: number;
+  /** Health given to others. */
+  rescue: number;
+  /** Others brought back to life, and own returns. */
+  revived: number; back: number;
+  /** Deaths, and the round of the last one. */
+  deaths: number; out: number;
+  /** Ability cards stolen, lost to thieves, and drawn. */
+  stolen: number; robbed: number; drawn: number;
+  /** Times damaged by somebody, and the most health lost at once. */
+  hits: number; worst: number;
+  /** The highest attack-score, how far the lowest was under 30, and how many were under, above and exactly 30. */
+  best: number; miss: number; fails: number; good: number; exact: number;
+  rollovers: number;
+  /** Dice set aside in damage rolls. */
+  dice: number;
+  /** Spillover damage to enemies, and damage to the own team. */
+  spill: number; friendly: number;
+  /** Classes gained after the draft, and discarded. */
+  gained: number; lost: number;
+}
 /** What one player did in this game. */
 export interface Tally {
   /** Health taken from enemies, spillover-damage included. */
@@ -80,6 +108,7 @@ export interface Tally {
   /** How often each ability of a class did something, for every class this player had, and how often each ability card was played. */
   uses: Record<string, number[]>;
   luck: Luck;
+  deeds: Deeds;
 }
 export interface Shown { n: number; seat: number; ability: string; copy: number; as?: number }
 export interface Pile { cls: string; ability: AbilityInst; taken: number | null }

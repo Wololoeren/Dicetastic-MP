@@ -23,6 +23,8 @@ some changed cards and starting health. [docs/RULINGS.md](docs/RULINGS.md) lists
 - The host sets the class-limit: 2, 3, 4 or 6. The bots go by statistics of games with a limit of 4.
 - **Bot speed**: the host sets it before or during the game, up to 3 times as fast. On a player's own turn only the bots' decisions speed up.
 - Every new game or tournament has other bots, with names from Futurama, South Park, and Rick and Morty (`BOTS` in `src/net/table.ts`).
+- **Titles**: at the end everybody gets one of over 100 titles for how they played, with three ranks (`src/lib/titles.ts`). `npm run titles` measures
+  how rare everything is, so that the title in which somebody stands out most wins.
 - **Tournament**: the host can choose 3, 5 or 7 games with mixed teams (`src/net/cup.ts`). Everybody on the winning team gets the health their
   team has left as points, and the most points at the end win. Bots keep their points too; whoever takes over a bot takes over its points.
 - Without a sign of life for 15 seconds a bot plays for you, until you are back. Somebody who joins late takes over a bot.
@@ -35,6 +37,7 @@ npm install
 npm run dev       # http://localhost:3000
 npm test          # rules tests, 400 whole bot games and table tests; a red test blocks the deploy
 npm run build     # static export to out/
+npm run titles    # measures from where the titles at the end have rank 1, 2 and 3
 npm run stats     # measures how strong every card is, for the bots and the Statistics page
 ```
 

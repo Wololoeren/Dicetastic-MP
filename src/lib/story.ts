@@ -3,6 +3,7 @@ import { estimate, percent } from "@/game/luck";
 import type { LogLine, Tally } from "@/game/types";
 import { ranking } from "@/net/cup";
 import type { View } from "@/net/table";
+import { titles } from "./titles";
 
 /** The log as a text file: who played, what happened, and the statistics. */
 export function storyText(view: View, lines: LogLine[], when: Date, code?: string): string {
@@ -21,6 +22,7 @@ export function storyText(view: View, lines: LogLine[], when: Date, code?: strin
 
   out.push("", "", "STATISTICS", ...lineUp([["Player", ...COLUMNS.map((c) => c.name)], ...g.players.map((p) => [p.name, ...COLUMNS.map((c) => String(g.tally[p.seat][c.key]))])]), "");
   if (over) {
+    out.push("", "TITLES", ...titles(g).map((a) => `${g.players[a.seat].name}: ${a.title.name} (rank ${a.rank} of 3). "${a.quote}"${a.why ? ` ${a.why[0].toUpperCase()}${a.why.slice(1)}.` : ""}`), "");
     out.push("", "ABILITIES USED");
     for (const team of [0, 1]) {
       const mine = g.players.filter((p) => p.team === team);

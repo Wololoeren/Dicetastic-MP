@@ -58,7 +58,7 @@ test("the statistics add up, and the log file tells the whole game without what 
   const text = storyText(v, lines, new Date(2026, 11, 28, 15, 30), "TEST");
   expect(t.over).toBe(true);
   const result = v.g.winner === "draw" ? "Draw in round" : `Team ${"AB"[v.g.winner as number]} won in round`;
-  for (const part of ["28 December 2026", "Table TEST", result, "Host (you)", "--- Round 1 ---", "STATISTICS", "ABILITIES USED", "LUCK", all.at(-1)!]) expect(text).toContain(part);
+  for (const part of ["28 December 2026", "Table TEST", result, "Host (you)", "--- Round 1 ---", "STATISTICS", "TITLES", "MVP", "ABILITIES USED", "LUCK", all.at(-1)!]) expect(text).toContain(part);
 }, 30000);
 
 test("bots play up to 3 times as fast, with the same outcome", () => {

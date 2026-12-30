@@ -442,3 +442,14 @@ describe("abilities used", () => {
     expect(uses(g, 0)).toEqual({ tinker: [1], generosity: [1] }); const to = g.players.findIndex((p) => p.classes.length); expect(uses(g, to)).toEqual({ tinker: [0] });
   });
 });
+
+test("what the titles go by: damage prevented, lives saved, health given, spillover and returns", () => {
+  const g = table({ 2: ["warrior"] }, { 4: ["shield"] }); const d = (s: number) => g.tally[s].deeds;
+  g.players[0].hp = 8; g.players[2].hp = 30;
+  go(g, I.deal(g, 1, 0, 10, ""), (a) => (a.kind === "window" && a.plays.length ? { seat: a.plays[0].seat, play: { uid: a.plays[0].uid } } : null));
+  expect(d(4)).toMatchObject({ blocked: 5, saves: 1 }); expect(d(0)).toMatchObject({ hits: 1, worst: 5, deaths: 0 });
+  go(g, I.heal(g, 4, 0, 5, "x")); go(g, I.heal(g, 0, 0, 5, "x")); expect(d(4).rescue).toBe(5); expect(d(0).rescue).toBe(0);
+  g.players[0].hp = 3; go(g, I.deal(g, 1, 0, 7, "")); expect(d(0).deaths).toBe(1); expect(d(1).spill).toBe(4);
+  go(g, I.revive(g, 0, "x", 4)); expect(d(0).back).toBe(1); expect(d(4).revived).toBe(1);
+  go(g, I.deal(g, 2, 4, 3, "")); expect(d(2).friendly).toBe(3); expect(g.tally[2].dealt).toBe(0);
+});

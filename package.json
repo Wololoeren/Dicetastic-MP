@@ -10,7 +10,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "stats": "node scripts/stats.mjs"
+    "stats": "node scripts/stats.mjs",
+    "titles": "node scripts/titles.mjs"
   },
   "dependencies": {
     "next": "^15.4.5",

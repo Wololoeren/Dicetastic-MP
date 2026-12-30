@@ -9,6 +9,7 @@ import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
 import type { Line, Sound } from "./audio";
 import { AbilityCard, AbilityToken, ClassCard, ClassToken, gains } from "./Cards";
 import DieFace from "./Dice";
+import Titles from "./Titles";
 import GameStats, { GameLuck, GameUses, SaveLog } from "./GameStats";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
@@ -436,6 +437,7 @@ function Result({ view, net }: { view: View; net: Net }) {
         : <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>}
       <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}{cup && (g.winner === "draw" ? " Nobody gets points." : " Each of them gets that many points.")}</p>
       {cup && <><Standings view={view} /><NextTeams view={view} />{button}</>}
+      <Titles view={view} />
       <GameStats view={view} />
       <GameUses view={view} />
       <GameLuck view={view} />
