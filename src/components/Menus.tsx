@@ -2,6 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
+import { CLASS_LIMITS } from "@/game/engine";
+import { LENGTHS } from "@/net/cup";
 import QrCode from "./QrCode";
 
 export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net; sound: ReactNode; onCards: () => void; /** Only in developer mode. */ onStatistics?: () => void; onRules: () => void }) {
@@ -84,16 +86,19 @@ export function LobbyScreen({ net }: { net: Net }) {
           </div>
         ))}
       </div>
+      {lobby.options.games > 1 && <p className="lead" style={{ margin: 0 }}>Tournament of {lobby.options.games} games. These are the teams of the first game; after that they are mixed every time. Everybody on the winning team gets the health their team has left as points. The most points at the end win.</p>}
       {host ? (
         <>
           <div className="settings">
+            <label>Play<select value={lobby.options.games} onChange={(e) => net.options({ ...lobby.options, games: Number(e.target.value) })}><option value={1}>1 game</option>{LENGTHS.map((n) => <option key={n} value={n}>Tournament of {n} games</option>)}</select></label>
+            <label>Class-limit<select value={lobby.options.classes} onChange={(e) => net.options({ ...lobby.options, classes: Number(e.target.value) })}>{CLASS_LIMITS.map((n) => <option key={n} value={n}>{n} classes</option>)}</select></label>
             <label>Time to respond<select value={lobby.options.react} onChange={(e) => net.options({ ...lobby.options, react: Number(e.target.value) })}>{REACT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label>Time to decide<select value={lobby.options.think} onChange={(e) => net.options({ ...lobby.options, think: Number(e.target.value) })}>{THINK.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           </div>
           <button type="button" className="btnEpic" onClick={net.start}>Start<small>{bots ? `${bots} ${bots === 1 ? "bot joins" : "bots join"}` : "The table is full"}</small></button>
           <p className="lead" style={{ margin: 0 }}>The game runs in your browser. Keep this tab open while you play.</p>
         </>
-      ) : <p className="lead">Waiting for the host to start.</p>}
+      ) : <p className="lead">Class-limit {lobby.options.classes}. Waiting for the host to start.</p>}
     </section>
   );
 }

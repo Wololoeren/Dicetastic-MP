@@ -127,7 +127,7 @@ export function useSession() {
     const mine = t.seats.findIndex((s) => s.token === token());
     for (const [c, { seat }] of seatOf.current) send(c, t.started ? { t: "view", view: t.view(seat) } : { t: "lobby", lobby: lobbyFor(t, seat) });
     patch({ phase: t.started ? "game" : "lobby", lobby: lobbyFor(t, mine), view: t.started ? t.view(mine) : null, at: Date.now() });
-    store.set(SAVE_KEY, t.started && !t.over ? JSON.stringify(t.save()) : null);
+    store.set(SAVE_KEY, t.started && (!t.over || t.cup) ? JSON.stringify(t.save()) : null);
   }, [patch]);
 
   const arrive = useCallback((c: DataConnection, m: Extract<ToHost, { t: "hello" }>) => {
@@ -135,6 +135,8 @@ export function useSession() {
     if (!t || typeof m.token !== "string") return;
     const name = cleanName(m.name);
     let seat = t.seats.findIndex((s) => s.kind === "human" && s.token === m.token);
+    // Back on another device, or in a new tab: the name tells whose seat it was.
+    if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "human" && !s.online && s.name === name);
     if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "open");
     // The game has begun: a newcomer takes over from a bot.
     if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "bot");
@@ -169,8 +171,9 @@ export function useSession() {
         if (me !== life.current || table.current) return;
         const t = (table.current = new Table(code, publish, save));
         const old = t.seats.findIndex((s) => s.token === token());
-        // Resumed from another tab: the host's old seat is the one that was saved first.
-        const seat = old >= 0 ? old : save ? Math.max(0, t.seats.findIndex((s) => s.kind === "human")) : 0;
+        // Resumed from another tab: the host's old seat has their name, or is the one that was saved first.
+        const named = t.seats.findIndex((s) => s.kind === "human" && s.name === cleanName(name));
+        const seat = old >= 0 ? old : named >= 0 ? named : save ? Math.max(0, t.seats.findIndex((s) => s.kind === "human")) : 0;
         t.seats[seat] = { ...t.seats[seat], name: cleanName(name), kind: "human", token: token(), online: true };
         if (save) t.resume(); else publish();
       });
@@ -301,13 +304,20 @@ export function useSession() {
       home();
     }, [home, toHost]),
     start: useCallback(() => table.current?.start(randomInts(1)[0]), []),
+    /** The next game of a tournament. Everyone moves to their new seat first. */
+    next: useCallback(() => {
+      const t = table.current, moves = t?.mix();
+      if (!t || !moves) return;
+      for (const s of seatOf.current.values()) s.seat = moves.indexOf(s.seat);
+      t.start(randomInts(1)[0]);
+    }, []),
     /** Everyone keeps their seat and returns to the lobby. */
     again: useCallback(() => {
       const t = table.current;
       if (!t) return;
       const fresh = new Table(t.code, publish);
       fresh.options = t.options;
-      fresh.seats = t.seats.map((s) => (s.kind === "human" && s.online ? s : { name: "", kind: "open", online: false, auto: [...AUTO_DEFAULT] }));
+      fresh.seats = t.seats.map((s) => (s.kind === "human" && s.online ? { ...s, past: undefined } : { name: "", kind: "open", online: false, auto: [...AUTO_DEFAULT] }));
       t.stop();
       table.current = fresh;
       publish();

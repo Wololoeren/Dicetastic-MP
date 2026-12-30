@@ -13,6 +13,9 @@ import { attackLuck, damageLuck, noLuck } from "./luck";
 import type { AbilityInst, Act, Answer, Ask, ClassInst, Fx, Game, Gen, Opt, Play, Player, Roll } from "./types";
 
 export const HAND_LIMIT = 3;
+/** The class-limits a host can choose from, and the one without a choice. */
+export const CLASS_LIMITS = [2, 3, 4, 6];
+export const CLASS_LIMIT = 4;
 export const SEATS = 6;
 
 /* ------------------------------------------------------------ small helpers */
@@ -63,8 +66,9 @@ function float(g: Game, seat: number, kind: Fx["kind"], text: string) {
 export function handLimit(g: Game) {
   return working(g, "berserker").length ? 1 : HAND_LIMIT;
 }
+/** Goblin overrules the limit of the game for as long as it works. */
 export function classLimit(g: Game, seat: number) {
-  return working(g, "goblin").some((c) => c.owner !== seat) ? 2 : Infinity;
+  return working(g, "goblin").some((c) => c.owner !== seat) ? 2 : g.classMax;
 }
 
 /** Next living player clockwise after `from`, who comes last. */
@@ -94,8 +98,7 @@ export function scoreBonus(g: Game, seat: number): { from: string; n: number }[]
     if (mine && c.perm) add(label, c.perm);
     if (c.id === "devil" && mine) add(label, Math.floor((me.max - me.hp) / 5));
     if (c.id === "berserker" && mine) add(label, 2 * g.players.filter((p) => !alive(p)).length);
-    if (c.id === "wizard" && mine) add(label, c.bank);
-    if (c.id === "witch" && mine) add(label, c.fives);
+    if ((c.id === "wizard" || c.id === "witch") && mine) add(label, c.bank);
     if (c.id === "general" && isAlly(g, c.owner, seat)) add(label, 1);
     if (c.id === "emo" && !sameTeam(g, c.owner, seat)) add(label, -1);
   }
@@ -277,7 +280,7 @@ function discardClass(g: Game, c: ClassInst) {
   g.classDiscard.unshift(c.id);
   unshare(g);
 }
-/** Moves a class card between players. This is not "gaining" it, as in the original implementation. */
+/** Moves a class card between players. `received` must follow, once everything is where it belongs. */
 function moveClass(g: Game, c: ClassInst, to: number) {
   g.players[c.owner].classes = g.players[c.owner].classes.filter((x) => x !== c);
   c.owner = to;
@@ -327,10 +330,23 @@ function* gained(g: Game, c: ClassInst, late = false): Gen {
   }
   if (late) return;
   for (const o of working(g, "ooze")) {
-    if (alive(g.players[seat]) && (yield* may(g, o, `Ooze: deal 3 damage to ${name(g, seat)}, who gained a class?`, () => !sameTeam(g, o.owner, seat)))) yield* deal(g, o.owner, seat, 3, "Ooze");
+    if (!oozing.has(g) && alive(g.players[seat]) && (yield* may(g, o, `Ooze: deal 3 damage to ${name(g, seat)}, who gained a class?`, () => !sameTeam(g, o.owner, seat)))) {
+      oozing.add(g);
+      yield* deal(g, o.owner, seat, 3, "Ooze");
+      oozing.delete(g);
+    }
     if (o.owner === seat && active(g, o)) yield* heal(g, seat, seat, Math.floor(CLASSES[c.id].hp / 2), "Ooze");
   }
 }
+/** Whoever got a class from another player gains it. Before round 1 this waits, as for every class. */
+function* received(g: Game, ...cs: ClassInst[]): Gen {
+  if (!g.classesOn) return;
+  const to = cs.map((c) => c.owner);
+  // What the first one sets off can move or discard the next.
+  for (const [i, c] of cs.entries()) if (c.owner === to[i] && g.players[to[i]].classes.includes(c)) yield* gained(g, c);
+}
+/** Games in which Ooze deals its damage right now. Joker could swap because of it, and Ooze would go on forever. */
+const oozing = new WeakSet<Game>();
 /** Stops at a class drawn before: Beast-Master, discarded against Ooze and the last one left to draw, would come back forever. */
 function* drawClasses(g: Game, seat: number, upTo: number): Gen {
   const before = new Set<string>();
@@ -539,7 +555,7 @@ function* deal(g: Game, from: number | null, to: number, base: number, why: stri
       if (c.id === "joker" && !c.shared && from !== null && from !== to) {
         const theirs = owned(g.players[from]);
         const swap = yield* pickClass(g, to, `Joker: swap this class for 1 class from ${name(g, from)}`, theirs, () => byWorth(theirs, g, to)[0]);
-        if (swap) { moveClass(g, c, from); moveClass(g, swap, to); say(g, `Joker: ${p.name} swaps Joker for ${name(g, from)}'s ${CLASSES[swap.id].name}.`); }
+        if (swap) { moveClass(g, c, from); moveClass(g, swap, to); say(g, `Joker: ${p.name} swaps Joker for ${name(g, from)}'s ${CLASSES[swap.id].name}.`); yield* received(g, swap, c); }
       }
       if (c.id === "death-knight" && lost >= 3) {
         const n = Math.floor(lost / 3);
@@ -674,6 +690,8 @@ function canPlay(g: Game, id: string, me: number, safe: boolean): boolean {
 export function playable(g: Game, seat: number, safe: boolean): Play[] {
   const p = g.players[seat];
   if (!alive(p) || g.phase !== "play") return [];
+  // Round 0 goes in turn order: nobody plays a card, or responds with one, in somebody else's turn.
+  if (g.round === 0 && seat !== g.turn) return [];
   const others = teamHas(g, p.team, "sergeant") ? living(g).filter((s) => s !== seat) : [];
   return p.hand.flatMap((c) => {
     const as = [seat, ...others].filter((s) => canPlay(g, c.id, s, safe));
@@ -815,6 +833,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       moveClass(g, ca, b);
       moveClass(g, cb, a);
       say(g, `${name(g, a)}'s ${CLASSES[ca.id].name} and ${name(g, b)}'s ${CLASSES[cb.id].name} are swapped.`);
+      yield* received(g, ca, cb);
       return;
     }
     case "merge": {
@@ -823,6 +842,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       const taken = owned(g.players[t]);
       say(g, `${name(g, me)} takes ${taken.map((c) => CLASSES[c.id].name).join(", ")} from ${name(g, t)}.`);
       for (const c of taken) moveClass(g, c, me);
+      yield* received(g, ...taken);
       for (let i = 0; i < taken.length && alive(g.players[t]); i++) {
         const c = drawnClass(g, t);
         if (c) yield* gainClass(g, t, c);
@@ -832,7 +852,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     case "generosity": {
       const c = yield* pickClass(g, by, "Generosity: give one of your classes", owned(p), () => byWorth(owned(p), g).at(-1));
       const t = yield* pickPlayer(g, by, "Generosity: to which ally?", allies().map((q) => q.seat), (s) => [...s].sort((x, y) => g.players[x].classes.length - g.players[y].classes.length)[0]);
-      if (c && t !== null) { moveClass(g, c, t); say(g, `${name(g, me)} gives ${CLASSES[c.id].name} to ${name(g, t)}.`); }
+      if (c && t !== null) { moveClass(g, c, t); say(g, `${name(g, me)} gives ${CLASSES[c.id].name} to ${name(g, t)}.`); yield* received(g, c); }
       yield* draw(g, me, 1, label);
       return;
     }
@@ -916,11 +936,14 @@ function* warlock(g: Game, r: Roll, dice: number[]): Gen {
   if (alive(g.players[r.seat])) yield* reroll(g, r, dice, "Warlock");
 }
 
+/** Witch: the 5's of one attack roll count for the next attack-score. */
+function saveFives(c: ClassInst) { c.bank += 2 * c.fives; c.fives = 0; }
 /** Returns true when the turn ends at once (Medusa). */
 function* attack(g: Game, seat: number): Gen {
   const me = g.players[seat];
   const r = (g.roll = newRoll("attack", seat));
-  for (const c of me.classes) c.fives = 0;
+  // Left over when Witch's player died in the middle of an attack roll.
+  for (const c of me.classes) saveFives(c);
   while (freeIdx(r).length && alive(me)) {
     yield* throwDice(g, r);
     for (;;) {
@@ -951,7 +974,7 @@ function* attack(g: Game, seat: number): Gen {
   if (!alive(me)) return;
 
   const bonus = scoreBonus(g, seat);
-  for (const c of me.classes) if (c.id === "wizard" && active(g, c)) c.bank = 0;
+  for (const c of me.classes) if ((c.id === "wizard" || c.id === "witch") && active(g, c)) { c.bank = 0; saveFives(c); }
   r.score = Math.max(0, r.sum + bonus.reduce((n, b) => n + b.n, 0));
   say(g, `${me.name} rolls an attack-score of ${r.score}${bonus.length ? ` (${r.sum}${bonus.map((b) => ` ${b.n < 0 ? "−" : "+"}${Math.abs(b.n)} ${b.from}`).join("")})` : ""}.`);
   yield* beat(g, 900);
@@ -1149,7 +1172,7 @@ function* turnEnd(g: Game, seat: number): Gen {
       const give = byWorth(mine, g).at(-1), take = byWorth(theirs, g, seat)[0];
       const x = mine.length ? yield* pickClass(g, seat, "Pirate: swap for which class of a player on your team?", theirs, () => (give && take && worth(take.id) + fit(g, take.id, seat, give.uid) > worth(give.id) + fit(g, give.id, seat) + 2 ? take : undefined), { min: 0 }) : null;
       const y = x ? yield* pickClass(g, seat, "Pirate: which class do you give?", mine, () => give) : null;
-      if (x && y) { const to = x.owner; moveClass(g, x, seat); moveClass(g, y, to); say(g, `Pirate: ${me.name} swaps ${CLASSES[y.id].name} for ${name(g, to)}'s ${CLASSES[x.id].name}.`); }
+      if (x && y) { const to = x.owner; moveClass(g, x, seat); moveClass(g, y, to); say(g, `Pirate: ${me.name} swaps ${CLASSES[y.id].name} for ${name(g, to)}'s ${CLASSES[x.id].name}.`); yield* received(g, x, y); }
     }
     if (c.id === "mentor") {
       const had = new Set(me.hand);
@@ -1171,7 +1194,7 @@ function* turnEnd(g: Game, seat: number): Gen {
   while (alive(me) && me.hand.length > handLimit(g)) yield* discardAbility(g, seat, `Hand-limit ${handLimit(g)}: discard an ability card`);
   while (alive(me) && owned(me).length > classLimit(g, seat)) {
     const mine = owned(me);
-    const c = yield* pickClass(g, seat, "Class-limit 2: discard a class", mine, () => byWorth(mine, g).at(-1));
+    const c = yield* pickClass(g, seat, `Class-limit ${classLimit(g, seat)}: discard a class`, mine, () => byWorth(mine, g).at(-1));
     if (!c) return;
     discardClass(g, c);
     say(g, `${me.name} discards ${CLASSES[c.id].name}.`);
@@ -1197,7 +1220,7 @@ function* turn(g: Game, seat: number): Gen {
       if (zombie) acts.push({ id: "zombie", label: "Zombie", min: 0, max: 0, hint: "Discard 1 ability card, then draw 1 class." });
       return {
         kind: "act", seats: [seat], safe: true, acts, title: g.round ? "Your turn" : "Round 0",
-        text: g.round ? "Play ability cards, or make your attack roll." : "All classes are disabled. You may only play ability cards.",
+        text: g.round ? "Play ability cards, or make your attack roll." : "All classes are disabled. Only you may play ability cards now.",
         bot: () => botPlay(g, seat, playable(g, seat, true)) ?? { seat, act: zombie ? "zombie" : "attack" },
       };
     });
@@ -1226,9 +1249,9 @@ function* turn(g: Game, seat: number): Gen {
 
 /* -------------------------------------------------------------------- game */
 
-export function newGame(seed: number, names: string[]): Game {
+export function newGame(seed: number, names: string[], classMax = CLASS_LIMIT): Game {
   const g: Game = {
-    rng: seed | 0, uid: 0, n: 0, phase: "setup", round: 0, turn: 0, starter: 0, classesOn: false,
+    rng: seed | 0, uid: 0, n: 0, phase: "setup", round: 0, turn: 0, starter: 0, classesOn: false, classMax,
     players: names.map((n, seat) => ({ seat, team: seat % 2, name: n, hp: 0, max: 0, classes: [], hand: [], front: [], target: null })),
     classDeck: [], classDiscard: [], abilityDeck: [], abilityDiscard: [], piles: [], starterRolls: [], roll: null, hit: null,
     moment: { k: "none" }, usedTurn: [], usedRound: [], fx: [], log: [], tally: names.map(() => ({ dealt: 0, roll: 0, kills: 0, taken: 0, healed: 0, cards: 0, luck: noLuck() })), shown: null, winner: null,

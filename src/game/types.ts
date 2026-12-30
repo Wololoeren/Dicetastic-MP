@@ -13,7 +13,7 @@ export interface ClassInst {
   permHeal: number;
   /** Wizard: saved for the next attack. */
   bank: number;
-  /** Witch: 5's set aside in this attack roll. */
+  /** Witch: 5's set aside in the attack roll that goes on. They go to `bank`, for the next one. */
   fives: number;
   /** Gained while all classes were disabled: its "when gained" waits for round 1. */
   pending?: boolean;
@@ -91,6 +91,8 @@ export interface Game {
   turn: number;
   starter: number;
   classesOn: boolean;
+  /** The class-limit of this game, unless a card says otherwise. */
+  classMax: number;
   players: Player[];
   classDeck: string[];
   classDiscard: string[];

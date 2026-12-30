@@ -5,8 +5,8 @@ table and share its code or QR code, join with a code, or view the cards. Bots t
 
 **App:** <https://wololoeren.github.io/Dicetastic-MP/> *(once GitHub Pages is switched on)*
 
-The rules are those of [Distastic-Rules](https://github.com/Wololoeren/Distastic-Rules) with the original card texts. Where
-these leave room, [docs/RULINGS.md](docs/RULINGS.md) lists the reading the game uses.
+The rules are those of [Distastic-Rules](https://github.com/Wololoeren/Distastic-Rules) with the original cards, except for
+some changed cards and starting health. [docs/RULINGS.md](docs/RULINGS.md) lists these, and how the game reads rules that leave room.
 
 ## How a table works
 
@@ -20,6 +20,9 @@ these leave room, [docs/RULINGS.md](docs/RULINGS.md) lists the reading the game 
   with only what you could see yourself: not which cards others drew.
 - **Luck** at the end compares every throw with the average of the same dice (`src/game/luck.ts`): attack rolls by the attack-score they
   lead to, damage rolls by how many dice show the target number. 50% is average. How well the dice were used doesn't count.
+- The host sets the class-limit: 2, 3, 4 or 6. The bots go by statistics of games with a limit of 4.
+- **Tournament**: the host can choose 3, 5 or 7 games with mixed teams (`src/net/cup.ts`). Everybody on the winning team gets the health their
+  team has left as points, and the most points at the end win. Bots keep their points too; whoever takes over a bot takes over its points.
 - Without a sign of life for 15 seconds a bot plays for you, until you are back. Somebody who joins late takes over a bot.
 - Some strict networks (offices, some mobile carriers) block direct connections. Those would need a TURN relay, which costs money.
 

@@ -9,12 +9,56 @@ const CHANGED = [
   ["Monster", "any player who have a shared class", "any enemy player who has a shared class"],
   ["Berserker", "Hand-limit is 1.", "Hand-limit is 1 for all players."],
   ["Druid", "Share 1 class of any player until this class is discarded when this class is gained.", "Share 1 class of any player when this class is gained, until you no longer have this class."],
+  ["Witch", "Gain +1 to attack-score when setting aside a 5 during attack rolls.", "Gain +2 to your next attack-score when setting aside a 5 during attack rolls."],
   ["Demon", "Draw 1 ability card when any player dies", "Draw 3 ability cards when any player dies"],
   ["Merge", "Steal classes from allies you may not take their last class and you may not take so you have more than 4.", "Take all classes from one ally. That ally then draws that many new classes."],
   ["Stealth", "Make a player untargetable for the rest of this round.", "Choose a player on your team. Everybody who has that player as main target has the next living player of your team clockwise as main target from now on."],
   ["Luck", "up to 3 free dice", "all free dice"],
   ["Scope", "main target from now on.", "main target from now on. Deal 3 damage to that player."],
 ];
+/** Starting health, balanced with simulations: the original, and ours. See docs/RULINGS.md. */
+const HEALTH = {
+  Shaman: [30, 20],
+  Halfling: [30, 20],
+  Bard: [30, 20],
+  Sergeant: [40, 30],
+  Warrior: [50, 40],
+  Tinker: [30, 20],
+  Necromancer: [30, 20],
+  General: [30, 25],
+  "Beast-Master": [30, 25],
+  Joker: [40, 30],
+  Druid: [30, 25],
+  Mentor: [30, 25],
+  Rogue: [30, 25],
+  Hunter: [30, 25],
+  Fishkin: [30, 25],
+  Imp: [30, 35],
+  "Shield-Master": [30, 35],
+  Ranger: [30, 35],
+  Cleric: [30, 35],
+  Enchanter: [30, 35],
+  Gnome: [30, 35],
+  Wizard: [30, 35],
+  Elf: [30, 35],
+  Angel: [30, 35],
+  Thief: [30, 35],
+  Devil: [25, 30],
+  Mage: [25, 30],
+  "Death knight": [30, 35],
+  Dragon: [30, 35],
+  Ghost: [30, 35],
+  Dwarf: [30, 40],
+  Monster: [30, 40],
+  Witch: [25, 30],
+  Vampire: [30, 40],
+  Mystic: [30, 40],
+};
+const health = (name, hp) => {
+  const [from, to] = HEALTH[name] ?? [hp, hp];
+  if (from !== hp) throw new Error(`${name} no longer has ${from} health`);
+  return to;
+};
 const change = (name, text) => CHANGED.filter(([card]) => card === name).reduce((t, [, from, to]) => {
   if (!t.includes(from)) throw new Error(`${name} no longer says "${from}"`);
   return t.replace(from, to);
@@ -42,7 +86,7 @@ const slug = (s) => s.toLowerCase().replaceAll(" ", "-");
 const symbol = (s) => (s.includes("yinyang") ? "☯" : s.replace("X", "10").replace("T", "10"));
 
 const classes = read("ClassCards.csv").map(([, name, tag, hp, text, sym]) => ({
-  id: slug(name), name, tag, hp: Number(hp), symbol: symbol(sym),
+  id: slug(name), name, tag, hp: health(name, Number(hp)), symbol: symbol(sym),
   abilities: [...change(name, text.replace(/\s+/g, " ")).matchAll(/(Active|Passive): (.*?)(?= (?:Active|Passive): |$)/g)].map((m) => ({ kind: m[1], text: m[2].trim() })),
 }));
 const abilities = new Map();

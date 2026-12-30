@@ -172,6 +172,38 @@ describe("classes", () => {
     const g = table({ 1: ["goblin"], 0: ["rogue", "mage", "berserker"] }, { 0: ["shield", "bless"] }); go(g, I.turnEnd(g, 0));
     expect(g.players[0].hand).toHaveLength(1); expect(g.players[0].classes).toHaveLength(2);
   });
+  test("Witch: every 5 set aside in an attack roll adds 2 to the next attack-score, and hurts", () => {
+    const g = table({ 0: ["witch"] }), scores: number[] = [];
+    // Two 5's now, none in the next attack, and nothing is left for the third.
+    for (const dice of [[5, 5, 4, 4, 6, 6], [6, 6, 4, 4, 4, 4], [6, 6, 4, 4, 4, 4]]) {
+      g.force = [...dice]; go(g, I.attack(g, 0), (a) => (a.title === "Attack roll" ? { act: "set", dice: [0, 1, 2, 3, 4, 5] } : null));
+      scores.push(Number(g.log.map((l) => l.text.match(/attack-score of (\d+)/)?.[1]).filter(Boolean).at(-1)));
+      if (scores.length === 1) { expect(g.players[0].classes[0].bank).toBe(4); expect(g.log.filter((l) => /Witch/.test(l.text)).length).toBeGreaterThan(0); }
+    }
+    expect(scores).toEqual([30, 32, 28]);
+  });
+  test("The class-limit of the game counts, Goblin overrules it, and it comes back when Goblin is gone", () => {
+    const five = ["rogue", "mage", "bard", "thief", "monk"];
+    const left = (limit: number, goblin?: "works" | "discarded" | "dead" | "inactive") => {
+      const g = table({ 0: five, 1: goblin ? ["goblin"] : [] }); g.classMax = limit;
+      if (goblin === "inactive") g.players[1].classes[0].inactive = true;
+      if (goblin === "dead") g.players[1].hp = 0;
+      if (goblin === "discarded") I.discardClass(g, g.players[1].classes[0]);
+      const asked = go(g, I.turnEnd(g, 0)).filter((t) => t.startsWith("Class-limit"));
+      const n = g.players[0].classes.length;
+      if (n < 5) expect(asked[0]).toBe(`Class-limit ${n}: discard a class`);
+      return n;
+    };
+    expect([2, 3, 4, 6].map((n) => left(n))).toEqual([2, 3, 4, 5]);
+    expect([2, 3, 4, 6].map((n) => left(n, "works"))).toEqual([2, 2, 2, 2]);
+    for (const gone of ["discarded", "dead", "inactive"] as const) expect(left(4, gone)).toBe(4);
+    expect(newGame(1, NAMES).classMax).toBe(4);
+  });
+  test("Shared classes do not count for the class-limit, and Goblin's own player keeps the limit of the game", () => {
+    const g = table({ 0: ["goblin", "mage", "bard"], 2: ["rogue"] }); g.classMax = 3;
+    g.players[0].classes.push({ ...g.players[2].classes[0], uid: ++g.uid, owner: 0, shared: { of: g.players[2].classes[0].uid, until: "turn", by: 2 } });
+    go(g, I.turnEnd(g, 0)); expect(g.players[0].classes).toHaveLength(4);
+  });
   test("Druid's shared class goes when Druid is discarded, Enchanter's at the next turn", () => {
     const g = table({ 1: ["mage"], 2: ["enchanter", "ghost"] }, { 1: ["demote"] });
     g.classDeck = ["druid", ...g.classDeck.filter((c) => c !== "druid")];
@@ -209,10 +241,44 @@ describe("sharing", () => {
     g.moment = { k: "free" }; play("mind-games"); expect(ids(g, 1)).toEqual(["ghost"]); expect(ids(g, 2)).toEqual(["ghost"]); expect(ids(g, 4)).toEqual(["ghost"]);
     play("demote"); expect([1, 2, 4].map((s) => ids(g, s))).toEqual([[], [], []]);
   });
-  test("what Druid shares goes when Druid moves to another player, who shares nothing", () => {
+  test("what Druid shares goes when Druid moves to another player, who may share a class too", () => {
     const g = table({ 1: ["sergeant"], 2: ["ghost"] }, { 0: ["generosity"] }); go(g, I.gainClass(g, 0, "druid"), (a) => ({ pick: [a.options[0].id] })); expect(ids(g, 0)).toEqual(["druid", "sergeant"]);
     g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), (a) => ({ pick: [(a.options.find((o) => o.cls === "druid") ?? a.options.find((o) => o.seat === 2) ?? a.options[0]).id] }));
-    expect(ids(g, 0)).toEqual([]); expect(ids(g, 1)).toEqual(["sergeant"]); expect(ids(g, 2)).toEqual(["ghost", "druid"]);
+    expect(ids(g, 0)).toEqual([]); expect(ids(g, 1)).toEqual(["sergeant"]); expect(ids(g, 2)).toEqual(["ghost", "druid", "sergeant"]);
+  });
+  test("Druid shares a class for whoever gets it: by Mind-games, Pirate, Joker and Merge", () => {
+    /** Takes Druid whenever it is offered, and shares Sergeant with it. */
+    const take: Script = (a) => {
+      const o = a.options.find((x) => x.cls === (a.title.startsWith("Druid") ? "sergeant" : "druid")) ?? (a.title.startsWith("Mind-games: the first") ? a.options.find((x) => x.seat === 1) : a.title.startsWith("Mind-games: swap") ? a.options.find((x) => x.seat === 0) : undefined);
+      return a.kind === "pick" ? { pick: [(o ?? a.options[0]).id] } : null;
+    };
+    const asks = (seen: string[]) => seen.filter((t) => t.startsWith("Druid: share")).length;
+    // An enemy has Druid, and shares Sergeant with it.
+    let g = table({ 0: ["ghost"], 3: ["sergeant"] }, { 0: ["mind-games"] }); go(g, I.gainClass(g, 1, "druid"), take); expect(ids(g, 1)).toEqual(["druid", "sergeant"]);
+    g.moment = { k: "free" }; expect(asks(go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), take))).toBe(1);
+    expect(ids(g, 1)).toEqual(["ghost"]); expect(ids(g, 0)).toEqual(["druid", "sergeant"]);
+    g = table({ 0: ["pirate"], 2: ["druid"], 3: ["sergeant"] }); g.turn = 0; expect(asks(go(g, I.turnEnd(g, 0), take))).toBe(1); expect(ids(g, 0)).toEqual(["druid", "sergeant"]);
+    g = table({ 0: ["druid"], 1: ["joker"], 3: ["sergeant"] }); expect(asks(go(g, I.deal(g, 0, 1, 4, ""), take))).toBe(1); expect(ids(g, 1)).toEqual(["druid", "sergeant"]);
+    g = table({ 0: ["ghost"], 2: ["druid"], 3: ["sergeant"] }, { 0: ["merge"] }); g.moment = { k: "free" }; g.classDeck.unshift("shaman");
+    expect(asks(go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), take))).toBe(1); expect(ids(g, 0)).toEqual(["ghost", "druid", "sergeant"]);
+  });
+  test("a class from another player is gained: Halfling draws and Ooze reacts, but only once classes work", () => {
+    const swap = (on: boolean) => {
+      const g = table({ 0: ["human"], 1: ["halfling"], 3: ["ooze"] }, { 0: ["mind-games"] }); g.classesOn = on; g.moment = { k: "free" }; dice(g, 1, 1);
+      go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), (a) => (a.title.startsWith("Ooze") ? { pick: ["yes"] } : a.kind === "pick" ? { pick: [(a.options.find((o) => o.seat === (a.title.includes("first") ? 1 : 0)) ?? a.options[0]).id] } : null));
+      expect(ids(g, 0)).toEqual(["halfling"]);
+      return [g.players[0].hand.length, hp(g)[0], hp(g)[1]];
+    };
+    expect(swap(true)).toEqual([1, 27, 27]); expect(swap(false)).toEqual([0, 30, 30]);
+  });
+  test("an inactive Druid shares nothing for its new owner", () => {
+    const g = table({ 0: ["ghost"], 2: ["druid"], 3: ["sergeant"] }, { 0: ["merge"] }); g.players[2].classes[0].inactive = true; g.moment = { k: "free" };
+    expect(go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)).some((t) => t.startsWith("Druid"))).toBe(false);
+  });
+  test("Ooze and Joker, who swaps when hit, do not go on forever", () => {
+    const g = table({ 0: ["ooze"], 1: ["joker"] }); let times = 0;
+    go(g, I.deal(g, 0, 1, 4, ""), (a) => { if (++times > 200) throw new Error("never ends"); return a.title.startsWith("Ooze") ? { pick: ["yes"] } : null; });
+    expect(times).toBeLessThan(30); expect(g.players.flatMap((p) => p.classes.map((c) => c.id)).sort()).toEqual(["joker", "ooze"]);
   });
   test("what Druid shares goes when the original is discarded, and Druid stays", () => {
     const g = table({ 1: ["mage"] }); go(g, I.gainClass(g, 0, "druid"), (a) => ({ pick: [a.options[0].id] })); expect(ids(g, 0)).toEqual(["druid", "mage"]);
@@ -286,6 +352,18 @@ describe("ability cards", () => {
     const g = table({ 0: ["mage"], 2: ["ghost"] }, { 0: ["symbiosis", "level-up"] }); g.moment = { k: "free" };
     go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(g.players[0].classes.map((c) => c.id)).toEqual(["mage", "ghost"]); expect(g.players[2].classes.map((c) => c.id)).toEqual(["ghost", "mage"]);
     go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true)); expect(g.players[2].classes).toHaveLength(1);
+  });
+  test("round 0: ability cards only in your own turn, also as a response; from round 1 on in any turn", () => {
+    const g = table({}, { 0: ["dual-class", "backstab"], 1: ["dual-class", "shield"], 2: ["level-up", "heal"] }); g.round = 0; g.classesOn = false; g.moment = { k: "free" };
+    const can = (round: number, turn: number) => { g.round = round; g.turn = turn; return [0, 1, 2].map((s) => playable(g, s, true).map((p) => p.id)); };
+    expect(can(0, 0)).toEqual([["dual-class"], [], []]); expect(can(0, 1)).toEqual([[], ["dual-class"], []]);
+    expect(can(1, 0)).toEqual([["dual-class"], ["dual-class"], ["level-up"]]);
+    // Somebody who clicks anyway: the card stays in hand.
+    g.round = 0; g.turn = 0; go(g, I.playCard(g, { seat: 1, play: { uid: g.players[1].hand[0].uid } }, true)); expect(g.players[1].hand).toHaveLength(2);
+    // Backstab at the end of the turn: no Shield against it, and no Heal by others.
+    const offers = new Set<number>();
+    go(g, I.turn(g, 0), (a) => { a.plays.forEach((p) => offers.add(p.seat)); const p = a.plays.find((x) => x.id === "backstab"); return p ? { seat: 0, play: { uid: p.uid } } : a.title.startsWith("Backstab") ? { pick: ["1"] } : null; });
+    expect(hp(g)[1]).toBe(24); expect([...offers]).toEqual([0]);
   });
   test("round 0: classes are disabled and nobody attacks", () => {
     const g = table({ 0: ["tinker"] }); g.round = 0; g.classesOn = false; go(g, I.turn(g, 0)); expect(g.players[0].hand).toHaveLength(0); expect(g.roll).toBeNull(); expect(top(g)).not.toContain("attack-score");

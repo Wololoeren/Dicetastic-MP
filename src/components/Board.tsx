@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { ABILITIES, CLASSES } from "@/game/cards";
 import { alive as living, classLimit, dieDamage, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
+import Standings, { champion, NextTeams } from "./Standings";
 import type { Net } from "@/net/session";
 import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
 import type { Line, Sound } from "./audio";
@@ -263,7 +264,7 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
   const p = g.players[seat], s = view.seats[seat];
   const game = g as unknown as Game;
   const dead = g.phase !== "setup" && !alive(p);
-  const limit = g.phase === "play" ? classLimit(game, seat) : Infinity;
+  const limit = g.phase === "play" ? classLimit(game, seat) : g.classMax;
   const hand = g.phase === "play" ? handLimit(game) : 3;
   return (
     <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined} data-seat={seat}
@@ -282,8 +283,8 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
         {dead && <span className="chip cGone"><Icon name="skull" />Dead</span>}
         {aimed && <span className="chip cRage"><Icon name="sword" />Target</span>}
         {aims !== undefined && <span className="chip cRage aims"><Icon name="sword" />{"→ "}{g.players[aims].name}</span>}
-        {limit < Infinity && <span className="chip">Class-limit {limit}</span>}
-        {hand !== 3 && <span className="chip">Hand-limit {hand}</span>}
+        {(limit !== g.classMax || (mine && g.phase === "play")) && <span className={`chip limit${limit !== g.classMax ? " overruled" : ""}`} title={limit !== g.classMax ? `Normally ${g.classMax}` : undefined}>Class<i>-limit</i> {limit}</span>}
+        {hand !== 3 && <span className="chip limit">Hand<i>-limit</i> {hand}</span>}
         {mine && p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
       </div>
       <Floats g={g} seat={seat} from={first} />
@@ -425,14 +426,20 @@ function Draft({ view, at, send }: { view: View; at: number; send: Send }) {
 function Result({ view, net }: { view: View; net: Net }) {
   const { g, you } = view;
   const won = g.winner === g.players[you].team;
+  const { cup } = view, best = champion(view);
+  const button = !net.state.host ? <p className="trayNote">{cup?.next ? "The host starts the next game." : "The host can start another game."}</p>
+    : cup?.next ? <button type="button" className="btnEpic" onClick={net.next}>Next game<small>{cup.game + 1} of {cup.games}</small></button>
+      : <button type="button" className="btnEpic" onClick={net.again}>Play again<small>Same table</small></button>;
   return (
     <>
-      <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>
-      <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}</p>
+      {best ? <h2 className="logo small champion">{best}</h2>
+        : <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>}
+      <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}{cup && (g.winner === "draw" ? " Nobody gets points." : " Each of them gets that many points.")}</p>
+      {cup && <><Standings view={view} /><NextTeams view={view} />{button}</>}
       <GameStats view={view} />
       <GameLuck view={view} />
       <SaveLog net={net} view={view} />
-      {net.state.host ? <button type="button" className="btnEpic" onClick={net.again}>Play again<small>Same table</small></button> : <p className="trayNote">The host can start another game.</p>}
+      {!cup && button}
     </>
   );
 }

@@ -1054,6 +1054,18 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .gameStats tbody th .pip { display: inline-block; margin-right: 7px; }
 .gameStats tbody tr { border-top: 1px solid rgba(214, 172, 82, 0.15); }
 .gameStats tbody + tbody tr:first-child { border-top: 1px solid var(--gold-3); }
+.chip.limit i { font-style: inherit; }
+@media (max-width: 600px) {
+  .seat:not(.me) .limit i { display: none; }
+  .seat:not(.me) .badges { left: 4px; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+  .seat:not(.me) .badges .chip { padding-inline: 4px; }
+  .seat:not(.me) .chip.cRage:has(~ .limit ~ .limit) svg { display: none; }
+}
+.chip.overruled { color: var(--gold-0); box-shadow: inset 0 0 0 1px var(--gold-1); }
+.standings .place { display: inline-block; min-width: 16px; margin-right: 6px; color: var(--gold-1); }
+.standings .yourRow { background: rgba(214, 172, 82, 0.14); }
+.standings + .gameStats { margin-top: 22px; }
+.tray .champion { font-size: clamp(28px, 3.4vw, 48px); text-align: center; overflow-wrap: anywhere; }
 .gameStats .top { font-weight: 700; color: var(--gold-0); }
 .statsNote { max-width: 62ch; margin: 14px auto 0; font-size: 14px; text-align: center; color: var(--text-soft); }
 .luck small { display: inline-block; min-width: 46px; color: var(--text-soft); }
@@ -1084,6 +1096,9 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 }
 @media (max-width: 600px) {
   .atTable .topBar, .atTable .barEnd { column-gap: 6px; }
+  .gameWord { display: none; }
+  .standings th:first-child { width: 34%; }
+  .standings thead th:last-child { width: 14%; }
   .gameStats { table-layout: fixed; width: 100%; font-size: 14px; }
   .gameStats th, .gameStats td { padding: 4px 2px; }
   .gameStats thead th { font-size: 9px; white-space: normal; }

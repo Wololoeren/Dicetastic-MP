@@ -1,14 +1,15 @@
 import { CLASSES } from "@/game/cards";
 import { estimate, percent } from "@/game/luck";
 import type { LogLine } from "@/game/types";
+import { ranking } from "@/net/cup";
 import type { View } from "@/net/table";
 
 /** The log as a text file: who played, what happened, and the statistics. */
 export function storyText(view: View, lines: LogLine[], when: Date, code?: string): string {
-  const { g, you } = view;
+  const { g, you, cup } = view;
   const over = g.phase === "over";
   const out = [
-    "DICETASTIC", when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }), ...(code ? [`Table ${code}`] : []), "",
+    "DICETASTIC", when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }), ...(code ? [`Table ${code}`] : []), ...(cup ? [`Game ${cup.game} of ${cup.games} of a tournament`] : []), `Class-limit ${g.classMax}`, "",
     !over ? `Not finished yet: round ${g.round}` : g.winner === "draw" ? `Draw in round ${g.round}` : `Team ${"AB"[g.winner as number]} won in round ${g.round}`, "",
   ];
   for (const team of [0, 1]) {
@@ -26,6 +27,7 @@ export function storyText(view: View, lines: LogLine[], when: Date, code?: strin
     };
     out.push("", "LUCK", ...lineUp([["Player", ...LUCK.map((c) => c.name)], ...g.players.map((p) => row(p.name, p.seat))]), LUCK_NOTE, "");
   }
+  if (cup) out.push("", "TOURNAMENT", ...lineUp([["Player", ...Array.from({ length: cup.games }, (_, i) => `Game ${i + 1}`), "Points"], ...ranking(cup.rows).map((r) => [`${r.place}. ${r.name}`, ...Array.from({ length: cup.games }, (_, i) => String(r.past[i]?.points ?? "-")), String(r.total)])]), "");
   // Windows line endings, and a mark that says UTF-8: every editor opens it right.
   return `\uFEFF${out.join("\r\n")}`;
 }

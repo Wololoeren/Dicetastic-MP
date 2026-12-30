@@ -38,8 +38,16 @@ Where the prototype's code and the rules README differ, the README wins.
 - **Every die adds its own target number.** With more than one target number, as with Monk, a 1 adds 1 and not the other target number.
 - **A shared class goes when the original card is discarded**, for everybody who shares it. When the original only moves to another
   player, the sharing goes on.
-- **What Druid shares ends when Druid changes hands**, and not only when it is discarded. The new owner shares nothing: moving a class
-  is not gaining it.
+- **What Druid shares ends when Druid changes hands**, and not only when it is discarded. The new owner gains Druid, so
+  they may share a class themselves.
+- **Witch** gains +2 to the *next* attack-score for each 5 set aside in an attack roll. The original card gives +1 to the attack-score of the
+  same roll. In bot games Witch was the weakest class.
+- **Starting health** is balanced with bot games, in steps of 5 and by at most 10. 5 health is worth about 2.5 percentage points of win
+  chance. The original numbers are in `HEALTH` in `scripts/make-cards.mjs`.
+  - −10: Shaman 20, Halfling 20, Bard 20, Sergeant 30, Warrior 40, Tinker 20, Necromancer 20, Joker 30
+  - −5: General 25, Beast-Master 25, Druid 25, Mentor 25, Rogue 25, Hunter 25, Fishkin 25
+  - +5: Imp 35, Shield-Master 35, Ranger 35, Cleric 35, Enchanter 35, Gnome 35, Wizard 35, Elf 35, Angel 35, Thief 35, Devil 30, Mage 30, Death knight 35, Dragon 35, Ghost 35, Witch 30
+  - +10: Dwarf 40, Monster 40, Vampire 40, Mystic 40
 - **Scope** also deals 3 damage to the chosen player, after the main targets have changed.
 
 ## Open for discussion
@@ -77,17 +85,24 @@ Where the prototype's code and the rules README differ, the README wins.
 - Dual class and Triple class never give the same class twice. Beast-Master, discarded against Ooze and the last class left to draw,
   would otherwise come back forever.
 - "When gained" effects of a class from the draft (Mage, Halfling, Psychic, Druid) wait for round 1, when classes are enabled.
-- Moving a class (swap, give, steal, Joker) is not gaining it.
+- Getting a class from another player (Mind-games, Pirate, Joker, Merge, Generosity) is gaining it. So Druid, Mage, Halfling and Psychic
+  do what they do when gained, for the new owner, and Ooze reacts. Sharing a class is not gaining it.
+- What happens because of Ooze's damage does not set off that damage again. With Joker, who swaps classes when hit, it would never end.
 - Shared classes cannot be discarded or swapped, and do not count for a class-limit.
 - Nobody has the same class twice. A player who already has a class, their own or shared, cannot share it again, and gaining the card
   itself replaces the shared one.
 - Only a player's own classes can be shared. What is shared with you cannot be shared on. This goes for Enchanter, Druid and Symbiosis.
 - What Enchanter shares also ends when that player is dead at the start of their next turn.
+- The host sets the class-limit: 2, 3, 4 (unless changed) or 6. The original game has none. **Goblin's** limit of 2 overrules it for the
+  other players, until Goblin is discarded, is inactive or its player is dead.
 - Whoever is over a hand- or class-limit discards at the end of their turn. A limit never blocks drawing.
 - Mystic reacts to cards that are discarded, not to cards that are played.
 - Sergeant's team may play a card as if any living player had played it. The one who really played it still makes the choices.
 
 ## Timing
+
+Round 0 goes in turn order: you may only play ability cards in your own turn, and nobody can respond with one. Otherwise whoever clicks
+first would go first.
 
 "Any time" needs a pause at a table without voices. The game stops at every moment somebody could respond to, and everybody who
 can may play a card, use an Active or pass. Every other card can be played at any time, as soon as nothing is half resolved.

@@ -104,6 +104,8 @@ const CARD = 4;
 const own = (g: Game, seat: number, id: string) => g.players[seat].classes.filter((c) => c.id === id && active(g, c)).length;
 const team = (g: Game, seat: number, id: string) => g.players.filter((p) => p.team === g.players[seat].team).reduce((n, p) => n + own(g, p.seat, id), 0);
 const anywhere = (g: Game, id: string) => g.players.reduce((n, p) => n + own(g, p.seat, id), 0);
+/** What +1 to the next attack-score is worth. */
+const NEXT = 1.7;
 /** What an ability card is worth to this player. */
 const cardFor = (g: Game, seat: number) => CARD * (own(g, seat, "halfling") ? 1.7 : 1);
 
@@ -118,7 +120,7 @@ function hitting(g: Game, seat: number) {
   const one = team(g, seat, "druid") ? 2 : 1, monk = own(g, seat, "monk") > 0;
   /** What the face of the target number adds, and a second face that counts, if there is one: Monk's 1, or Goblin's 6 flipped to a 1. */
   const main = (tn: number) => (tn === 1 ? one : tn), second = (tn: number) => ((tn > 1 ? monk : team(g, seat, "goblin")) ? one : 0);
-  const human = team(g, seat, "human"), next = 1.7 * own(g, seat, "wizard");
+  const human = team(g, seat, "human"), next = NEXT * own(g, seat, "wizard");
   const gives = (damage: number, dice = 1) => times * (damage + human * dice) + next * dice;
   /** The best way to go on with a damage roll with this target number, in points, by the number of dice thrown. */
   const later = (tn: number) => {
@@ -174,13 +176,13 @@ function attackPlan(g: Game, seat: number) {
   const witch = own(g, seat, "witch"), shaman = team(g, seat, "shaman") * 2 - anywhere(g, "shaman");
   const pain = witch * (1 + anywhere(g, "imp")) * 0.9;
   /** What setting aside a face adds to the attack-score, and what else it brings. */
-  const add = [0, 1, 2, 3, 4, 5 + witch, 6];
-  const side = [0, shaman * CARD, shaman * CARD, 0, 0, -pain, 0];
+  const add = [0, 1, 2, 3, 4, 5, 6];
+  const side = [0, shaman * CARD, shaman * CARD, 0, 0, 2 * NEXT * witch - pain, 0];
   const rank = (v: number) => 1.9 * add[v] + side[v];
   const byRank = (dice: number[]) => [...dice].sort((a, b) => rank(b) - rank(a));
   const plain = [2, 3, 4, 5, 6].every((v) => rank(v) >= rank(v - 1));
   const worthOf = scoreWorth(g, seat);
-  const key = [worthOf.key, bonus, least, witch, side].join();
+  const key = [worthOf.key, bonus, least, side].join();
   let memo = KNOWN.get(key)!;
   if (!memo) {
     if (KNOWN.size > 500) KNOWN.clear();
@@ -416,7 +418,7 @@ export function botPlay(g: Game, seat: number, plays: Play[]): Answer | null {
         const give = byWorth(me.classes.filter((c) => !c.shared), g).at(-1);
         return free && !!take && !!give && instWorth(take) + fit(g, take.id, seat, give.uid) > instWorth(give) + fit(g, give.id, seat);
       }
-      case "merge": return free && allies.some((p) => cards(g, p.seat) >= 2 && me.classes.length + cards(g, p.seat) <= classLimit(g, seat));
+      case "merge": return free && allies.some((p) => cards(g, p.seat) >= 2 && cards(g, seat) + cards(g, p.seat) <= classLimit(g, seat));
       case "generosity": return free && allies.length > 0;
       case "symbiosis": return free && !sharingHurts(g, seat);
       default: return false;

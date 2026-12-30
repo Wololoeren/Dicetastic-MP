@@ -1,14 +1,15 @@
 /** Runs one game on the host: clocks, bots, hidden information and saving. Knows nothing about the network. */
-import { newGame, play } from "@/game/engine";
+import { CLASS_LIMIT, newGame, play } from "@/game/engine";
+import { newCup, scores, type Cup, type Row, type Score } from "./cup";
 import type { AbilityInst, Answer, AskData, Game, Gen, LogLine, Play, Player, Step } from "@/game/types";
 
-export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[] }
-/** Seconds to respond to an event, and to take a decision of your own. 0 is no limit. */
-export interface Options { react: number; think: number }
-export const DEFAULT_OPTIONS: Options = { react: 10, think: 90 };
-export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][] }
+export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[]; /** The finished games of a tournament. */ past?: Score[] }
+/** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit. */
+export interface Options { react: number; think: number; games: number; classes: number }
+export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT };
+export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][]; cup?: Cup | null }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 11;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
@@ -29,6 +30,8 @@ export interface View {
   left: number | null;
   auto: string[];
   seats: Pick<Seat, "name" | "kind" | "online">[];
+  /** The tournament, with the points of the game that just ended. `next`: who sits where in the next game. */
+  cup: { game: number; games: number; rows: Row[]; next: number[] | null } | null;
 }
 
 export class Table {
@@ -36,6 +39,7 @@ export class Table {
   code: string;
   seats: Seat[];
   options: Options;
+  cup: Cup | null;
   private seed = 0;
   private log: [number, Answer][] = [];
   private it: Gen | null = null;
@@ -48,7 +52,8 @@ export class Table {
   constructor(code: string, private changed: () => void, save?: Save) {
     this.code = code;
     this.seats = save?.seats ?? Array.from({ length: 6 }, () => ({ name: "", kind: "open", online: false, auto: [...AUTO_DEFAULT] }));
-    this.options = save?.options ?? { ...DEFAULT_OPTIONS };
+    this.options = { ...DEFAULT_OPTIONS, ...save?.options };
+    this.cup = save?.cup ?? null;
     if (save) {
       this.seats.forEach((s) => (s.online = false));
       this.seed = save.seed;
@@ -58,14 +63,26 @@ export class Table {
 
   get started() { return !!this.g; }
   get over() { return this.g?.phase === "over"; }
-  save(): Save { return { v: SAVE_VERSION, code: this.code, seed: this.seed, seats: this.seats, options: this.options, log: this.log }; }
+  /** A tournament goes on after this game. */
+  get more() { return !!this.cup && this.cup.game < this.cup.games; }
+  save(): Save { return { v: SAVE_VERSION, code: this.code, seed: this.seed, seats: this.seats, options: this.options, log: this.log, cup: this.cup }; }
 
   start(seed: number) {
     this.seats.forEach((s, i) => { if (s.kind === "open") Object.assign(s, { kind: "bot", name: BOTS[i], online: true, auto: [...AUTO_DEFAULT] }); });
+    if (!this.cup && this.options.games > 1) this.cup = newCup(this.options.games);
     this.seed = seed;
     this.log = [];
     this.begin();
     this.next(null);
+  }
+  /** Writes down the points and makes the teams of the next game. Returns who came from which seat; `start` then begins it. */
+  mix(): number[] | null {
+    if (!this.over || !this.more) return null;
+    const cup = this.cup!, moves = cup.plan[cup.game - 1], got = scores(this.g!);
+    const seats = this.seats.map((s, i) => ({ ...s, past: [...(s.past ?? []), got[i]] }));
+    this.seats = moves.map((from) => seats[from]);
+    cup.game++;
+    return moves;
   }
   /** Plays the saved answers again; the same seed and answers give the same game. */
   resume() {
@@ -83,7 +100,7 @@ export class Table {
     this.changed();
   }
   private begin() {
-    this.g = newGame(this.seed, this.seats.map((s) => s.name));
+    this.g = newGame(this.seed, this.seats.map((s) => s.name), this.options.classes);
     this.it = play(this.g);
     this.count = -1;
     this.step = null;
@@ -158,6 +175,11 @@ export class Table {
 
   /** The whole log, as far as this seat may see it. A view only carries the end of it. */
   story(you: number): LogLine[] { return this.g?.log.filter((l) => l.only === undefined || l.only === you) ?? []; }
+  private standing(): View["cup"] {
+    if (!this.cup) return null;
+    const { game, games, plan } = this.cup, got = this.over ? scores(this.g!) : null;
+    return { game, games, next: this.over && this.more ? plan[game - 1] : null, rows: this.seats.map((s, seat) => ({ seat, name: s.name, past: [...(s.past ?? []), ...(got ? [got[seat]] : [])] })) };
+  }
   view(you: number): View {
     const { players, classDeck, abilityDeck, ...rest } = this.g!;
     const g = { ...rest } as Partial<Game>;
@@ -181,6 +203,7 @@ export class Table {
       left: this.clock && ask ? Math.max(0, this.clock.ends - Date.now()) : null,
       auto: this.seats[you].auto,
       seats: this.seats.map(({ name, kind, online }) => ({ name, kind, online })),
+      cup: this.standing(),
     };
   }
 }

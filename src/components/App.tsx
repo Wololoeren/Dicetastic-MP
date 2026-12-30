@@ -13,6 +13,7 @@ import Gallery from "./Gallery";
 import Icon from "./Icon";
 import { Home, LobbyScreen } from "./Menus";
 import Rules from "./Rules";
+import Standings from "./Standings";
 import Sheet from "./Sheet";
 import Volume from "./Volume";
 
@@ -44,6 +45,7 @@ export default function App() {
       <div className="topBar">
         <button type="button" className="barButton" onClick={() => setSheet("leave")}>Leave</button>
         {lobby?.code && <span className="barText tableCode">{lobby.code}</span>}
+        {view?.cup && <span className="barText"><span className="gameWord">Game </span>{view.cup.game}/{view.cup.games}</span>}
         {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : `Round ${g.round}`}</span>}
         {g?.phase === "play" && <span className="barText wide">Class deck {g.classLeft} · Ability deck {g.abilityLeft}</span>}
         <span className="barEnd">
@@ -56,7 +58,7 @@ export default function App() {
       {lost && <p className="notice lostBar" role="alert">The connection to the host is lost. Reconnecting; a bot plays for you until then.</p>}
       {phase === "opening" && <p className="lead" role="status">{error ?? "Connecting…"}</p>}
       {phase === "lobby" && <LobbyScreen net={net} />}
-      {phase === "game" && view && <Board net={net} view={view} play={play} />}
+      {phase === "game" && view && <Board key={view.cup?.game} net={net} view={view} play={play} />}
       {rules}
       {sheet === "log" && g && (
         <Sheet title="Log" onClose={() => setSheet(null)} foot={<SaveLog net={net} view={view} />}>
@@ -65,6 +67,7 @@ export default function App() {
       )}
       {sheet === "statistics" && view && (
         <Sheet title="Statistics" onClose={() => setSheet(null)}>
+          <Standings view={view} />
           <GameStats view={view} />
           <p className="statsNote">{COLUMNS.map((c) => `${c.name}: ${c.about[0].toLowerCase()}${c.about.slice(1)}.`).join(" ")}</p>
         </Sheet>
