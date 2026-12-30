@@ -8,6 +8,9 @@ import { SPEEDS } from "@/net/table";
 import { speedName } from "./BotMenu";
 import QrCode from "./QrCode";
 
+/** This invitation runs out around 29 January 2027. In Discord, an invitation can also be set to never expire. */
+const DISCORD = "https://discord.gg/enDeW4vZG";
+
 export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net; sound: ReactNode; onCards: () => void; /** Only in developer mode. */ onStatistics?: () => void; onRules: () => void }) {
   const s = net.state;
   const [typed, setTyped] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net;
               {s.last && !s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.join(s.last!, name)}>Return to {s.last}</button>}
               <button type="button" className="btnGhost" onClick={onCards}>View the cards</button>
               <button type="button" className="btnGhost" onClick={onRules}>Rules</button>
+              <a className="btnGhost" href={DISCORD} target="_blank" rel="noopener noreferrer">Discord</a>
               {onStatistics && <button type="button" className="btnGhost" onClick={onStatistics}>Statistics</button>}
             </div>
           </form>
