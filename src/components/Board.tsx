@@ -33,7 +33,7 @@ function Clock({ left, at }: { left: number | null; at: number }) {
 }
 
 function Floats({ g, seat, from }: { g: View["g"]; seat: number; from: number }) {
-  return <span className="floats" aria-hidden="true">{g.fx.filter((f) => f.seat === seat && f.n > from).slice(-5).map((f, i) => <span key={f.n} className={`float ${f.kind}`} style={{ top: i * 26 - 20, left: ((f.n * 17) % 60) - 30 }}>{f.text}</span>)}</span>;
+  return <span className="floats" aria-hidden="true">{g.fx.filter((f) => f.seat === seat && f.n > from).slice(-5).map((f, i) => <span key={f.n} className={`float ${f.kind}`} style={{ top: `${(i * 26 - 20) / 16}rem`, left: `${(((f.n * 17) % 60) - 30) / 16}rem` }}>{f.text}</span>)}</span>;
 }
 
 /** Plays a sound for everything that changed since the last view. */
@@ -198,6 +198,13 @@ function LogPanel({ net, view }: { net: Net; view: View }) {
   const follow = useRef(true);
   const last = log.at(-1)?.n;
   useEffect(() => { if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [last]);
+  useEffect(() => {
+    const ul = list.current!;
+    // Everything grows with the window, so the newest line would slide out of sight.
+    const seen = new ResizeObserver(() => { if (follow.current) ul.scrollTop = ul.scrollHeight; });
+    seen.observe(ul);
+    return () => seen.disconnect();
+  }, []);
   return (
     <section className="logPanel" aria-label="Log">
       <h3>Log <SaveLog net={net} view={view} className="barButton" /></h3>
@@ -244,13 +251,15 @@ function Aim({ from, to }: { from: number; to: number }) {
     const board = svg.current!.parentElement!;
     const draw = () => {
       const o = board.getBoundingClientRect();
+      // The arrow grows with everything else in a large window.
+      const u = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const box = (seat: number) => { const r = board.querySelector(`[data-seat="${seat}"]`)!.getBoundingClientRect(); return { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2, h: r.height / 2 }; };
       const a = box(from), b = box(to), dx = a.x - b.x, dy = a.y - b.y, far = Math.hypot(dx, dy) || 1;
       const [ux, uy] = [dx / far, dy / far];
       // The tip is a little inside the edge of the target.
-      const edge = Math.max(0, Math.min(b.w / Math.abs(ux || 1e-6), b.h / Math.abs(uy || 1e-6)) - 30);
-      const x = b.x + ux * edge, y = b.y + uy * edge, bx = x + ux * 26, by = y + uy * 26;
-      setLine({ d: `M${a.x} ${a.y}L${bx} ${by}`, tip: `M${x} ${y}L${bx - uy * 15} ${by + ux * 15}L${bx + uy * 15} ${by - ux * 15}Z` });
+      const edge = Math.max(0, Math.min(b.w / Math.abs(ux || 1e-6), b.h / Math.abs(uy || 1e-6)) - 30 * u);
+      const x = b.x + ux * edge, y = b.y + uy * edge, bx = x + ux * 26 * u, by = y + uy * 26 * u;
+      setLine({ d: `M${a.x} ${a.y}L${bx} ${by}`, tip: `M${x} ${y}L${bx - uy * 15 * u} ${by + ux * 15 * u}L${bx + uy * 15 * u} ${by - ux * 15 * u}Z` });
     };
     draw();
     const seen = new ResizeObserver(draw);
@@ -410,7 +419,7 @@ function Draft({ view, at, send }: { view: View; at: number; send: Send }) {
   return (
     <section className="choice">
       <h2 className="sectionTitle"><span>{ask ? "Choose one pile" : "Drafting"}</span></h2>
-      <p className="lead" style={{ marginBottom: 14 }}>{ask ? <>1 class and 1 ability card. The class sets your starting health. <Clock left={view.left} at={at} /></> : `${g.players[g.turn].name} is choosing…`}</p>
+      <p className="lead" style={{ marginBottom: "0.875rem" }}>{ask ? <>1 class and 1 ability card. The class sets your starting health. <Clock left={view.left} at={at} /></> : `${g.players[g.turn].name} is choosing…`}</p>
       <div className="draftSeats">{order.map((s) => <span key={s} className={`chip team${s % 2}${s === g.turn ? " now" : ""}`}><i className="pip" aria-hidden="true" />{g.players[s].name}{s === you ? " (you)" : ""}</span>)}</div>
       <div className="piles7">
         {g.piles.map((p, i) => {
@@ -434,7 +443,7 @@ function Result({ view, net }: { view: View; net: Net }) {
   return (
     <>
       {best ? <h2 className="logo small champion">{best}</h2>
-        : <h2 className="logo small" style={{ fontSize: "clamp(38px, 5vw, 68px)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>}
+        : <h2 className="logo small" style={{ fontSize: "clamp(2.375rem, 5vw, 4.25rem)" }}>{g.winner === "draw" ? "Draw" : won ? "Victory" : "Defeat"}</h2>}
       <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}{cup && (g.winner === "draw" ? " Nobody gets points." : " Each of them gets that many points.")}</p>
       {cup && <><Standings view={view} /><NextTeams view={view} />{button}</>}
       <Titles view={view} />

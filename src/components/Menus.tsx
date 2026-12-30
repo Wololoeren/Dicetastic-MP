@@ -20,7 +20,7 @@ export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net;
   }, []);
   const named = name.trim().length > 0;
   return (
-    <main className="app" style={{ paddingTop: 22 }}>
+    <main className="app" style={{ paddingTop: "1.375rem" }}>
       <div className="homeSound">{sound}</div>
       <section className="hero">
         <div className="heroArt" style={{ backgroundImage: `url(${asset("/art/scenes/title.webp")})` }} />
@@ -34,10 +34,10 @@ export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net;
               <button type="button" className="btnEpic" disabled={!named} onClick={() => net.host(name)}>Host<small>Get a code</small></button>
               <span className="joinBox">
                 <input className="field codeField" placeholder="Code" aria-label="Code of the table" value={code} autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} />
-                <button type="submit" className="btnEpic blue" style={{ minWidth: 120 }} disabled={!named || code.length !== 5}>Join<small>With a code</small></button>
+                <button type="submit" className="btnEpic blue" style={{ minWidth: "7.5rem" }} disabled={!named || code.length !== 5}>Join<small>With a code</small></button>
               </span>
             </div>
-            <div className="menuRow" style={{ gap: 14 }}>
+            <div className="menuRow" style={{ gap: "0.875rem" }}>
               {s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.resume(name)}>Continue hosting {s.saved.code}</button>}
               {s.last && !s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.join(s.last!, name)}>Return to {s.last}</button>}
               <button type="button" className="btnGhost" onClick={onCards}>View the cards</button>
