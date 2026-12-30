@@ -1,6 +1,6 @@
-import { CLASSES } from "@/game/cards";
+import { ABILITIES, CLASSES } from "@/game/cards";
 import { estimate, percent } from "@/game/luck";
-import type { LogLine } from "@/game/types";
+import type { LogLine, Tally } from "@/game/types";
 import { ranking } from "@/net/cup";
 import type { View } from "@/net/table";
 
@@ -21,6 +21,13 @@ export function storyText(view: View, lines: LogLine[], when: Date, code?: strin
 
   out.push("", "", "STATISTICS", ...lineUp([["Player", ...COLUMNS.map((c) => c.name)], ...g.players.map((p) => [p.name, ...COLUMNS.map((c) => String(g.tally[p.seat][c.key]))])]), "");
   if (over) {
+    out.push("", "ABILITIES USED");
+    for (const team of [0, 1]) {
+      const mine = g.players.filter((p) => p.team === team);
+      out.push(`Team ${"AB"[team]}: ${mine.reduce((n, p) => n + usesTotal(g.tally[p.seat]), 0)}`);
+      for (const p of mine) out.push(`  ${p.name}: ${usesOf(g.tally[p.seat]).map((u) => `${u.name} ${u.total}`).join(", ") || "none"}`);
+    }
+    out.push(USES_NOTE, "");
     const row = (name: string, seat: number) => {
       const { luck } = g.tally[seat], l = estimate(luck);
       return [name, l.attack === null ? "–" : `${percent(l.attack)} (${signed(luck.attack)})`, l.damage === null ? "–" : `${percent(l.damage)} (${signed(luck.damage)})`, percent(l.total)];
@@ -36,6 +43,23 @@ function lineUp(rows: string[][]): string[] {
   const wide = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
   return rows.map((r) => r.map((x, i) => (i ? x.padStart(wide[i]) : x.padEnd(wide[i]))).join("   "));
 }
+export interface Use { id: string; name: string; /** Undefined for an ability card. */ abilities?: { kind: string; text: string; n: number; note?: string }[]; total: number }
+/** What does not count for the total: drawbacks, and abilities which only do something together with the other one. */
+const APART: Record<string, [ability: number, note: string]> = {
+  witch: [1, "a drawback, so not in the total"], emo: [0, "a drawback, so not in the total"],
+  dragon: [0, "counted with the other ability"], monster: [0, "counted with the other ability"],
+};
+/** The classes and ability cards of a player, most used first. */
+export function usesOf(t: Tally): Use[] {
+  return Object.entries(t.uses).map(([id, ns]): Use => {
+    const c = CLASSES[id], apart = APART[id];
+    if (!c) return { id, name: ABILITIES[id].name, total: ns[0] };
+    return { id, name: c.name, total: ns.reduce((n, x, i) => (i === apart?.[0] ? n : n + x), 0), abilities: c.abilities.map((a, i) => ({ ...a, n: ns[i], note: i === apart?.[0] ? apart[1] : undefined })) };
+  }).sort((a, b) => Number(!a.abilities) - Number(!b.abilities) || b.total - a.total);
+}
+export const usesTotal = (t: Tally) => usesOf(t).reduce((n, u) => n + u.total, 0);
+export const USES_NOTE = "How often the abilities of a class did something for this player, and how often an ability card was played. A class with 0 never did anything.";
+
 /** "+3.5" or "−3.5". */
 export const signed = (n: number) => `${n < -0.05 ? "−" : "+"}${Math.abs(n).toFixed(1)}`;
 

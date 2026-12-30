@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { botPlay } from "@/game/bot";
 import { internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus } from "@/game/engine";
 import { attackLuck, damageLuck, estimate, noLuck } from "@/game/luck";
+import { usesOf } from "@/lib/story";
 import type { Answer, Ask, Game, Gen } from "@/game/types";
 import { NAMES } from "./sim";
 
@@ -412,5 +413,32 @@ describe("luck", () => {
       for (const s of [0, 1, 2]) { const e = estimate(g.tally[s].luck); [e.attack, e.damage, e.total].forEach((x, i) => seen[i].push(x!)); }
     }
     for (const xs of seen) for (const q of [0.1, 0.25, 0.5, 0.75, 0.9]) expect(Math.abs(xs.filter((x) => x < q).length / xs.length - q)).toBeLessThan(0.07);
+  });
+});
+
+describe("abilities used", () => {
+  const uses = (g: Game, s: number) => g.tally[s].uses;
+  test("each ability counts for whoever has the class, only when it does something", () => {
+    // Rogue is an ally's, Barbarian adds nothing to 1 damage, Dwarf has no cards.
+    let g = table({ 0: ["barbarian", "vampire"], 1: ["dwarf"], 2: ["rogue"] });
+    go(g, I.deal(g, 0, 1, 1, ""), (a) => (a.title.startsWith("Rogue") ? { pick: ["yes"] } : null));
+    expect(uses(g, 2)).toEqual({ rogue: [1] }); expect(uses(g, 1)).toEqual({}); expect(uses(g, 0)).toEqual({}); // Nobody is wounded, so Vampire did nothing either.
+    g = table({ 0: ["barbarian"] }); go(g, I.deal(g, 0, 1, 3, "")); expect(uses(g, 0)).toEqual({ barbarian: [1] });
+  });
+  test("Witch, Shaman and Human: 5's, low dice and one per damage roll", () => {
+    const g = table({ 0: ["witch"], 1: ["shaman"], 2: ["human"] }); dice(g, 5, 5, 6, 6, 6, 2, 6, 6, 6, 6, 6, 6); g.players[0].classes[0].perm = 3;
+    go(g, I.attack(g, 0)); expect(uses(g, 0).witch).toEqual([2, 2]); expect(uses(g, 1).shaman).toEqual([1]);
+    expect(uses(g, 2).human?.[0] ?? 0).toBe(0); dice(g, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1); go(g, I.damage(g, 0, 4)); expect(uses(g, 2).human).toEqual([1]);
+    expect(usesOf(g.tally[0])[0]).toMatchObject({ id: "witch", total: 2 }); // Hurting its own player is no use.
+  });
+  test("Sergeant counts when an ally plays a card as somebody else, Psychic when it rearranges a deck", () => {
+    const g = table({ 2: ["sergeant"], 4: ["psychic"] }, { 0: ["level-up"] }); g.moment = { k: "free" };
+    go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid, as: 4 } }, true)); expect(uses(g, 2).sergeant).toEqual([0, 1]); expect(uses(g, 0)["level-up"]).toEqual([1]);
+    g.turn = 4; go(g, I.turnStart(g, 4), (a) => (a.title.startsWith("Psychic: look") ? { pick: ["class"] } : a.title.startsWith("Psychic: rearrange") ? { pick: ["2", "1", "0"] } : null)); expect(uses(g, 4).psychic).toEqual([0, 1]);
+  });
+  test("a class that never does anything shows 0, and a class that moves counts for each owner", () => {
+    const g = table({}, { 0: ["generosity"] }); go(g, I.gainClass(g, 0, "tinker")); expect(uses(g, 0)).toEqual({ tinker: [0] });
+    go(g, I.turnStart(g, 0)); g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true));
+    expect(uses(g, 0)).toEqual({ tinker: [1], generosity: [1] }); const to = g.players.findIndex((p) => p.classes.length); expect(uses(g, to)).toEqual({ tinker: [0] });
   });
 });

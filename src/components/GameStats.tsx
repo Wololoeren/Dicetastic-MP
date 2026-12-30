@@ -1,7 +1,9 @@
+/* eslint-disable @next/next/no-img-element -- static export, no image optimiser */
 "use client";
 import { useState } from "react";
 import { estimate, percent } from "@/game/luck";
-import { COLUMNS, LUCK, LUCK_NOTE, signed, saveText, storyName, storyText } from "@/lib/story";
+import { asset } from "@/lib/assets";
+import { COLUMNS, LUCK, LUCK_NOTE, signed, saveText, storyName, storyText, USES_NOTE, usesOf, usesTotal } from "@/lib/story";
 import type { Net } from "@/net/session";
 import type { View } from "@/net/table";
 
@@ -23,6 +25,55 @@ export default function GameStats({ view }: { view: View }) {
         </tbody>
       ))}
     </table>
+  );
+}
+
+/** How often every class and ability card did something, by team. Tap one to see its abilities apart. */
+export function GameUses({ view }: { view: View }) {
+  const { g, you } = view;
+  const [open, setOpen] = useState<string | null>(null);
+  const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
+  return (
+    <section className="uses" aria-label="Abilities used">
+      <h3>Abilities used</h3>
+      <div className="usesTeams">
+        {[g.players[you].team, 1 - g.players[you].team].map((team) => {
+          const mine = g.players.filter((p) => p.team === team);
+          return (
+            <div key={team} className={`team${team}`}>
+              <h4><i className="pip" aria-hidden="true" />Team {"AB"[team]}<b>{mine.reduce((n, p) => n + usesTotal(g.tally[p.seat]), 0)}</b></h4>
+              {mine.map((p) => {
+                const uses = usesOf(g.tally[p.seat]), shown = uses.find((u) => open === `${p.seat}/${u.id}`);
+                return (
+                  <div key={p.seat} className="usesOne">
+                    <p><span>{p.name}</span><b>{usesTotal(g.tally[p.seat])}</b></p>
+                    <ul>
+                      {uses.map((u) => {
+                        const key = `${p.seat}/${u.id}`;
+                        return (
+                          <li key={u.id}>
+                            <button type="button" className={`use${u.total ? "" : " none"}${u.abilities ? "" : " card"}`} aria-expanded={open === key} aria-label={`${u.name}: ${times(u.total)}`} title={u.name} onClick={() => setOpen(open === key ? null : key)}>
+                              <img src={asset(`/art/${u.abilities ? "classes" : "cards"}/${u.id}.webp`)} alt="" draggable={false} /><b>{u.total}</b>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {shown && (
+                      <div className="useMore">
+                        <b>{shown.name}</b>
+                        {shown.abilities ? shown.abilities.map((a, i) => <p key={i}>{a.text} <em>{a.note?.startsWith("counted") ? a.note : `${times(a.n)}${a.note ? `, ${a.note}` : ""}`}</em></p>) : <p>Played <em>{times(shown.total)}</em></p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+      <p className="statsNote">{USES_NOTE} Tap a card for more.</p>
+    </section>
   );
 }
 

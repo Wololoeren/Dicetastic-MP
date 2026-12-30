@@ -17,7 +17,7 @@ const draw = (view: View) => renderToString(createElement(Board, { net: { state:
 function seated() {
   const t = new Table("TEST", () => {});
   t.seats[0] = { ...t.seats[0], name: "Host", kind: "human", token: "h", online: true };
-  t.options = { react: 0, think: 0, games: 1, classes: 4 };
+  t.options = { react: 0, think: 0, games: 1, classes: 4, speed: 1 };
   return t;
 }
 function random(a: number) {

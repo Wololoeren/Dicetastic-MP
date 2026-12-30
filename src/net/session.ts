@@ -138,7 +138,8 @@ export function useSession() {
     // Back on another device, or in a new tab: the name tells whose seat it was.
     if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "human" && !s.online && s.name === name);
     if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "open");
-    // The game has begun: a newcomer takes over from a bot.
+    // The game has begun: a newcomer takes over from a bot, their namesake if there is one.
+    if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "bot" && s.name.toLowerCase() === name.toLowerCase());
     if (seat < 0) seat = t.seats.findIndex((s) => s.kind === "bot");
     if (seat < 0) { send(c, { t: "sorry", why: "This table is full." }); setTimeout(() => c.close(), 500); return; }
     for (const [old, s] of seatOf.current) if (s.seat === seat && old !== c) { seatOf.current.delete(old); old.close(); }

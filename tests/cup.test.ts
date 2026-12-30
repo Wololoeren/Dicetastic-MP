@@ -44,7 +44,7 @@ test("a whole tournament: points follow the player, also through a reload", () =
   let t = seated();
   t.seats[0] = { ...human, name: "Ann", token: "a" };
   t.seats[3] = { ...human, name: "Ben", token: "b" };
-  t.options = { react: 0, think: 0, games: 3, classes: 3 };
+  t.options = { react: 0, think: 0, games: 3, classes: 3, speed: 1 };
   t.start(11);
   const names = t.seats.map((s) => s.name).sort(), sum: Record<string, number> = {};
   for (let game = 1; game <= 3; game++) {

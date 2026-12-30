@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { storyText } from "@/lib/story";
-import { Table, type Save } from "@/net/table";
+import { BOTS, Table, type Save } from "@/net/table";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -58,5 +58,37 @@ test("the statistics add up, and the log file tells the whole game without what 
   const text = storyText(v, lines, new Date(2026, 11, 28, 15, 30), "TEST");
   expect(t.over).toBe(true);
   const result = v.g.winner === "draw" ? "Draw in round" : `Team ${"AB"[v.g.winner as number]} won in round`;
-  for (const part of ["28 December 2026", "Table TEST", result, "Host (you)", "--- Round 1 ---", "STATISTICS", "LUCK", all.at(-1)!]) expect(text).toContain(part);
+  for (const part of ["28 December 2026", "Table TEST", result, "Host (you)", "--- Round 1 ---", "STATISTICS", "ABILITIES USED", "LUCK", all.at(-1)!]) expect(text).toContain(part);
 }, 30000);
+
+test("bots play up to 3 times as fast, with the same outcome", () => {
+  const time = (speed: number) => {
+    const t = new Table("TEST", () => {}); t.options = { ...t.options, speed }; t.start(5);
+    let ms = 0; for (; ms < 3e6 && !t.over; ms += 100) vi.advanceTimersByTime(100);
+    return { ms, tally: t.g!.tally };
+  };
+  const a = time(1), b = time(3);
+  expect(a.ms / b.ms).toBeGreaterThan(2.8); expect(a.ms / b.ms).toBeLessThan(3.2);
+  expect(b.tally).toEqual(a.tally);
+}, 30000);
+
+test("on a player's own turn the pauses stay as they are", () => {
+  const wait = (speed: number) => {
+    const t = seated(); t.options = { ...t.options, speed }; t.start(5); t.g!.turn = 0;
+    let ms = 0; const n = t.g!.n; while (t.g!.n === n && !t.view(0).ask && ms < 9000) { t.g!.turn = 0; vi.advanceTimersByTime(50); ms += 50; }
+    return ms;
+  };
+  expect(wait(3)).toBe(wait(1));
+});
+
+test("every game has other bots, none with the name of a player", () => {
+  const long = BOTS.filter((b) => b.length > 16); expect(long).toEqual([]); expect(new Set(BOTS).size).toBe(BOTS.length);
+  let before: string[] = [];
+  for (let i = 0; i < 200; i++) {
+    const t = seated(); t.seats[0].name = "rick"; t.start(i); t.stop();
+    const names = t.seats.slice(1).map((s) => s.name);
+    expect(new Set(names).size).toBe(5); expect(names).not.toContain("Rick");
+    expect(names.filter((n) => before.includes(n) || !BOTS.includes(n))).toEqual([]);
+    before = names;
+  }
+});

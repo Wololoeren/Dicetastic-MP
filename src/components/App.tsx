@@ -7,6 +7,7 @@ import { asset } from "@/lib/assets";
 import { COLUMNS } from "@/lib/story";
 import { useSession } from "@/net/session";
 import { useAudio, type Track } from "./audio";
+import BotMenu from "./BotMenu";
 import Board from "./Board";
 import GameStats, { SaveLog } from "./GameStats";
 import Gallery from "./Gallery";
@@ -46,12 +47,13 @@ export default function App() {
         <button type="button" className="barButton" onClick={() => setSheet("leave")}>Leave</button>
         {lobby?.code && <span className="barText tableCode">{lobby.code}</span>}
         {view?.cup && <span className="barText"><span className="gameWord">Game </span>{view.cup.game}/{view.cup.games}</span>}
-        {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : `Round ${g.round}`}</span>}
+        {g && g.phase !== "setup" && <span className="barText">{g.phase === "draft" ? "Drafting" : <span aria-label={`Round ${g.round}`}>R<span className="roundWord">ound </span>{g.round}</span>}</span>}
         {g?.phase === "play" && <span className="barText wide">Class deck {g.classLeft} · Ability deck {g.abilityLeft}</span>}
         <span className="barEnd">
           {g?.phase === "play" && <button type="button" className="barButton statsButton" aria-label="Statistics" onClick={() => setSheet("statistics")}><Icon name="bars" /><span>Statistics</span></button>}
           {g && <button type="button" className="barButton logButton" onClick={() => setSheet("log")}>Log</button>}
           <button type="button" className="barButton" onClick={() => setSheet("rules")}>Rules</button>
+          {net.state.host && lobby && phase === "game" && <BotMenu options={lobby.options} onChange={net.options} />}
           {sound}
         </span>
       </div>

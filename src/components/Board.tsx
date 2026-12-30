@@ -9,7 +9,7 @@ import { AUTO_DEFAULT, type PlayerView, type View } from "@/net/table";
 import type { Line, Sound } from "./audio";
 import { AbilityCard, AbilityToken, ClassCard, ClassToken, gains } from "./Cards";
 import DieFace from "./Dice";
-import GameStats, { GameLuck, SaveLog } from "./GameStats";
+import GameStats, { GameLuck, GameUses, SaveLog } from "./GameStats";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
 
@@ -274,7 +274,7 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
       {pick && <button type="button" className="seatPick" onClick={pick} aria-label={`Choose ${p.name}`} />}
       <div className="seatHead">
         <i className="pip" aria-hidden="true" /><b>{p.name}</b>
-        <small>{mine ? `Team ${"AB"[p.team]}` : s.kind === "bot" ? "bot" : s.online ? "" : "bot fills in"}</small>
+        <small>{mine ? `Team ${"AB"[p.team]}` : s.kind === "bot" ? <span className="botMark"><i>bot</i><Icon name="bot" label="bot" /></span> : s.online ? "" : "bot fills in"}</small>
         {!mine && <span className="count" title={`${p.cards} ability cards`}><Icon name="cards" label="Ability cards" />{p.cards}</span>}
       </div>
       {g.phase !== "setup" && <span className="hpBar"><span style={{ width: `${(100 * p.hp) / Math.max(1, p.max)}%` }} /><b>{p.hp} / {p.max}</b></span>}
@@ -437,6 +437,7 @@ function Result({ view, net }: { view: View; net: Net }) {
       <p>{g.winner === "draw" ? "All players are dead." : `Team ${"AB"[g.winner as number]} wins in round ${g.round}, with ${g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0)} health left.`}{cup && (g.winner === "draw" ? " Nobody gets points." : " Each of them gets that many points.")}</p>
       {cup && <><Standings view={view} /><NextTeams view={view} />{button}</>}
       <GameStats view={view} />
+      <GameUses view={view} />
       <GameLuck view={view} />
       <SaveLog net={net} view={view} />
       {!cup && button}

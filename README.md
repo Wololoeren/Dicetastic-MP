@@ -21,6 +21,8 @@ some changed cards and starting health. [docs/RULINGS.md](docs/RULINGS.md) lists
 - **Luck** at the end compares every throw with the average of the same dice (`src/game/luck.ts`): attack rolls by the attack-score they
   lead to, damage rolls by how many dice show the target number. 50% is average. How well the dice were used doesn't count.
 - The host sets the class-limit: 2, 3, 4 or 6. The bots go by statistics of games with a limit of 4.
+- **Bot speed**: the host sets it before or during the game, up to 3 times as fast. On a player's own turn only the bots' decisions speed up.
+- Every new game or tournament has other bots, with names from Futurama, South Park, and Rick and Morty (`BOTS` in `src/net/table.ts`).
 - **Tournament**: the host can choose 3, 5 or 7 games with mixed teams (`src/net/cup.ts`). Everybody on the winning team gets the health their
   team has left as points, and the most points at the end win. Bots keep their points too; whoever takes over a bot takes over its points.
 - Without a sign of life for 15 seconds a bot plays for you, until you are back. Somebody who joins late takes over a bot.

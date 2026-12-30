@@ -4,16 +4,31 @@ import { newCup, scores, type Cup, type Row, type Score } from "./cup";
 import type { AbilityInst, Answer, AskData, Game, Gen, LogLine, Play, Player, Step } from "@/game/types";
 
 export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[]; /** The finished games of a tournament. */ past?: Score[] }
-/** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit. */
-export interface Options { react: number; think: number; games: number; classes: number }
-export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT };
+/** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit, `speed` how many times faster the bots play. */
+export interface Options { react: number; think: number; games: number; classes: number; speed: number }
+export const SPEEDS = [1, 1.5, 2, 3];
+export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, speed: 1 };
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][]; cup?: Cup | null }
 /** Raise it when a change to the rules would make an old save play out differently. */
 export const SAVE_VERSION = 11;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
-const BOTS = ["Brom", "Sable", "Wick", "Thistle", "Oona", "Garrick"];
+/** From Futurama, South Park, and Rick and Morty. */
+export const BOTS = [
+  "Fry", "Leela", "Bender", "Zoidberg", "Professor", "Hermes", "Amy", "Zapp", "Kif", "Nibbler",
+  "Cartman", "Kenny", "Stan", "Kyle", "Butters", "Randy", "Towelie", "Chef", "Timmy", "Garrison",
+  "Rick", "Morty", "Summer", "Beth", "Jerry", "Birdperson", "Meeseeks", "Squanchy", "Pickle Rick", "Unity",
+];
+/** The bots of the game before, who take a break. */
+let resting: string[] = [];
+/** Other bots every time, and never the name of a player at the table. */
+function newBots(n: number, players: string[]): string[] {
+  const taken = new Set([...players.map((p) => p.toLowerCase()), ...resting.map((b) => b.toLowerCase())]);
+  const free = BOTS.filter((b) => !taken.has(b.toLowerCase()));
+  resting = Array.from({ length: n }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
+  return [...resting];
+}
 
 export type PlayerView = Omit<Player, "hand"> & { hand: AbilityInst[] | null; cards: number };
 export type GameView = Omit<Game, "rng" | "force" | "players" | "classDeck" | "abilityDeck" | "usedTurn" | "usedRound"> & { players: PlayerView[]; classLeft: number; abilityLeft: number };
@@ -68,7 +83,12 @@ export class Table {
   save(): Save { return { v: SAVE_VERSION, code: this.code, seed: this.seed, seats: this.seats, options: this.options, log: this.log, cup: this.cup }; }
 
   start(seed: number) {
-    this.seats.forEach((s, i) => { if (s.kind === "open") Object.assign(s, { kind: "bot", name: BOTS[i], online: true, auto: [...AUTO_DEFAULT] }); });
+    // In a tournament this only happens before the first game, so the bots keep their names and points.
+    const open = this.seats.filter((s) => s.kind === "open");
+    if (open.length) {
+      const names = newBots(open.length, this.seats.map((s) => s.name));
+      open.forEach((s, i) => Object.assign(s, { kind: "bot", name: names[i], online: true, auto: [...AUTO_DEFAULT] }));
+    }
     if (!this.cup && this.options.games > 1) this.cup = newCup(this.options.games);
     this.seed = seed;
     this.log = [];
@@ -129,8 +149,10 @@ export class Table {
     this.timers = [];
     const s = this.step;
     if (!s) { this.clock = null; return; }
+    const { speed } = this.options;
     if (s.t === "beat") {
-      this.later(s.ms, () => this.next(s.safe ? this.queue.shift() ?? null : null));
+      // On a player's turn everything keeps its normal pace.
+      this.later(this.byBot(this.g!.turn) ? s.ms / speed : s.ms, () => this.next(s.safe ? this.queue.shift() ?? null : null));
       return;
     }
     const ask = s.ask;
@@ -141,7 +163,7 @@ export class Table {
     const limit = (ask.kind === "window" ? this.options.react : this.options.think) * 1000;
     if (this.clock?.group !== ask.group) this.clock = limit && ask.seats.some((x) => !this.byBot(x)) ? { group: ask.group, ends: Date.now() + limit } : null;
     for (const seat of ask.seats) {
-      if (this.byBot(seat)) this.later(ask.kind === "window" ? 500 : 1100, () => this.next(ask.bot(seat)));
+      if (this.byBot(seat)) this.later((ask.kind === "window" ? 500 : 1100) / speed, () => this.next(ask.bot(seat)));
       // Out of time: pass on a response, let the bot take any other decision.
       else if (this.clock) this.later(Math.max(0, this.clock.ends - Date.now()) + 400, () => this.next(ask.kind === "window" ? { seat, pass: true } : ask.bot(seat)));
     }

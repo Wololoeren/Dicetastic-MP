@@ -820,10 +820,13 @@ button:focus-visible { outline: 2px solid var(--gold-0); outline-offset: 3px; }
 
 /* ----------------------------------------------------------------- volume */
 
-.volume { position: relative; }
-.volumeBox { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; display: grid; gap: 14px; width: 230px; }
-.volumeBox label > span { display: flex; justify-content: space-between; font-family: var(--display); font-size: 14px; color: var(--gold-1); }
-.volumeBox input { width: 100%; height: 24px; margin: 0; accent-color: #d6ac52; cursor: pointer; }
+.popover { position: relative; }
+.popoverBox { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; display: grid; gap: 14px; width: 230px; }
+.popoverBox label > span { display: flex; justify-content: space-between; font-family: var(--display); font-size: 14px; color: var(--gold-1); }
+.popoverBox input { width: 100%; height: 24px; margin: 0; accent-color: #d6ac52; cursor: pointer; }
+.popoverTitle { font: 700 14px var(--display); color: var(--gold-1); }
+.speeds { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 6px; }
+.topBar .speeds .barButton { padding-inline: 4px; }
 
 /* ------------------------------------------------------------------ sheets */
 
@@ -906,6 +909,7 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .seat.dead { filter: grayscale(0.85) brightness(0.6); }
 .seatHead { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--display); font-weight: 700; }
 .seatHead > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+.botMark .icon { display: none; }
 .seatHead small { font: italic 13px var(--serif); color: var(--text-soft); white-space: nowrap; }
 .seatHead .count { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; color: var(--gold-1); white-space: nowrap; }
 .pip { flex: none; width: 13px; height: 13px; transform: rotate(45deg); border-radius: 3px; background: linear-gradient(135deg, #fff9, transparent 45%), var(--team); box-shadow: 0 0 0 1.5px var(--gold-2); }
@@ -1068,6 +1072,24 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 .tray .champion { font-size: clamp(28px, 3.4vw, 48px); text-align: center; overflow-wrap: anywhere; }
 .gameStats .top { font-weight: 700; color: var(--gold-0); }
 .statsNote { max-width: 62ch; margin: 14px auto 0; font-size: 14px; text-align: center; color: var(--text-soft); }
+.uses { width: 100%; }
+.uses h3 { text-align: center; }
+.usesTeams { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px 22px; margin-top: 8px; text-align: left; }
+.uses h4 { display: flex; align-items: center; gap: 7px; margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--gold-3); font: 700 15px var(--display); color: var(--gold-1); }
+.uses h4 b, .usesOne > p b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.usesOne { padding: 6px 0; border-bottom: 1px solid rgba(214, 172, 82, 0.15); }
+.usesOne > p { display: flex; font-size: 15px; }
+.usesOne ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 5px 0 0; padding: 0 4px 4px 0; list-style: none; }
+.use { position: relative; display: block; width: 44px; height: 44px; padding: 0; border: none; border-radius: 9px; background: none; cursor: pointer; }
+.use img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; object-position: 50% 14%; box-shadow: 0 0 0 1px var(--gold-2); }
+.use.card img { border-radius: 50%; }
+.use b { position: absolute; right: -4px; bottom: -4px; min-width: 20px; padding: 0 5px; border-radius: 10px; font: 700 13px/19px var(--display); text-align: center; color: var(--gold-0); background: #1a110a; box-shadow: 0 0 0 1px var(--gold-2); }
+.use.none img { filter: grayscale(1) brightness(0.55); }
+.use.none b { color: var(--text-soft); }
+.use[aria-expanded="true"] img { box-shadow: 0 0 0 3px var(--gold-0); }
+.useMore { margin-top: 5px; padding: 7px 10px; border-radius: 8px; font-size: 14px; background: rgba(0, 0, 0, 0.35); }
+.useMore p { margin: 3px 0 0; }
+.useMore em { font-style: normal; font-weight: 700; color: var(--gold-0); }
 .luck small { display: inline-block; min-width: 46px; color: var(--text-soft); }
 .luck .statsNote { margin-top: 8px; font-size: 13px; }
 .luckBar { position: relative; display: inline-block; width: 72px; height: 8px; margin-left: 9px; background: linear-gradient(var(--muted), var(--muted)) 50% 0 / 1px 100% no-repeat, rgba(154, 138, 104, 0.18); }
@@ -1097,6 +1119,14 @@ html:has(.atTable) { scrollbar-gutter: stable; }
 @media (max-width: 600px) {
   .atTable .topBar, .atTable .barEnd { column-gap: 6px; }
   .gameWord { display: none; }
+  .atTable .roundWord { display: none; }
+  /* Room for the whole name. The robot tells it is a bot. */
+  .seat .seatHead { gap: 3px; }
+  .seat .seatHead .count { gap: 2px; }
+  .seat .seatHead > b { font-size: 13px; letter-spacing: 0; }
+  .botMark i { display: none; }
+  .botMark .icon { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; }
+  .atTable .topBar { padding-inline: 10px; }
   .standings th:first-child { width: 34%; }
   .standings thead th:last-child { width: 14%; }
   .gameStats { table-layout: fixed; width: 100%; font-size: 14px; }

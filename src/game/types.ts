@@ -77,6 +77,8 @@ export interface Tally {
   taken: number;
   healed: number;
   cards: number;
+  /** How often each ability of a class did something, for every class this player had, and how often each ability card was played. */
+  uses: Record<string, number[]>;
   luck: Luck;
 }
 export interface Shown { n: number; seat: number; ability: string; copy: number; as?: number }
