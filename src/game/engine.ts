@@ -426,7 +426,17 @@ function steal(g: Game, to: number, from: number, why: string) {
 }
 const handOpts = (cards: AbilityInst[]): Opt[] => cards.map((c) => ({ id: String(c.uid), label: ABILITIES[c.id].name, ability: c.id }));
 const worst = (cards: AbilityInst[]) => [...cards].sort((a, b) => cardWorth(a.id) - cardWorth(b.id));
-/** Discards one ability card of the player's choice; a Mystic puts it in front of any player instead. */
+/** An ability card this player discards or has played goes to the discard pile; a Mystic puts it in front of any player instead. */
+function* putAway(g: Game, seat: number, card: AbilityInst): Gen<boolean> {
+  // Once a team is beaten there is nobody left to pick it up.
+  if (!has(g, seat, "mystic") || decided(g)) { g.abilityDiscard.unshift(card); return false; }
+  const to = yield* pickPlayer(g, seat, `Mystic: put ${ABILITIES[card.id].name} in front of any player`, living(g), (s) => s.filter((x) => sameTeam(g, x, seat)).sort((a, b) => g.players[a].front.length - g.players[b].front.length || ((a - seat + SEATS - 1) % SEATS) - ((b - seat + SEATS - 1) % SEATS))[0]);
+  g.players[to!].front.push(card);
+  credit(g, "mystic", 0, seat);
+  say(g, `Mystic: ${name(g, seat)} puts ${ABILITIES[card.id].name} in front of ${name(g, to!)}.`);
+  return true;
+}
+/** Discards one ability card of the player's choice. */
 function* discardAbility(g: Game, seat: number, title: string): Gen<boolean> {
   const p = g.players[seat];
   if (!p.hand.length) return false;
@@ -434,16 +444,7 @@ function* discardAbility(g: Game, seat: number, title: string): Gen<boolean> {
   const card = p.hand.find((c) => String(c.uid) === uid);
   if (!card) return false;
   p.hand = p.hand.filter((c) => c !== card);
-  if (has(g, seat, "mystic")) {
-    const all = g.players.filter(alive).map((q) => q.seat);
-    const to = yield* pickPlayer(g, seat, `Mystic: put ${ABILITIES[card.id].name} in front of any player`, all, (s) => s.filter((x) => sameTeam(g, x, seat)).sort((a, b) => g.players[a].front.length - g.players[b].front.length || ((a - seat + SEATS - 1) % SEATS) - ((b - seat + SEATS - 1) % SEATS))[0]);
-    g.players[to!].front.push(card);
-    credit(g, "mystic", 0, seat);
-    say(g, `Mystic: ${name(g, seat)} puts ${ABILITIES[card.id].name} in front of ${name(g, to!)}.`);
-  } else {
-    g.abilityDiscard.unshift(card);
-    say(g, `${name(g, seat)} discards ${ABILITIES[card.id].name}.`);
-  }
+  if (!(yield* putAway(g, seat, card))) say(g, `${name(g, seat)} discards ${ABILITIES[card.id].name}.`);
   return true;
 }
 
@@ -764,8 +765,8 @@ function* playCard(g: Game, a: Answer, safe: boolean): Gen {
   const outer = g.moment;
   yield* beat(g, 1300);
   yield* effect(g, card.id, me, by);
-  g.abilityDiscard.unshift(card);
   g.moment = { k: "none" };
+  yield* putAway(g, by, card);
   for (const c of working(g)) {
     if (c.id === "priest" && c.owner === me) {
       const t = yield* pickPlayer(g, me, "Priest: heal any player 1", living(g), (s) => healTarget(g, me, s, 1), { min: 0 });

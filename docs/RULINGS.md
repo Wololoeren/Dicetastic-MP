@@ -96,7 +96,9 @@ Where the prototype's code and the rules README differ, the README wins.
 - The host sets the class-limit: 2, 3, 4 (unless changed) or 6. The original game has none. **Goblin's** limit of 2 overrules it for the
   other players, until Goblin is discarded, is inactive or its player is dead.
 - Whoever is over a hand- or class-limit discards at the end of their turn. A limit never blocks drawing.
-- Mystic reacts to cards that are discarded, not to cards that are played.
+- Mystic reacts to every ability card its player would put on the discard pile: one that is discarded, and one that was played, after it
+  has resolved. With Sergeant that is the player who really played it. "Any player" includes the Mystic's own player.
+- What "Choose X of Y" does not keep was never in anybody's hand, so Mystic does not get it.
 - Sergeant's team may play a card as if any living player had played it. The one who really played it still makes the choices.
 
 ## Timing

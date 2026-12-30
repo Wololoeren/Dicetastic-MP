@@ -317,6 +317,20 @@ describe("ability cards", () => {
     const g = table({ 2: ["sergeant"] }, { 0: ["triple-class"] }); g.moment = { k: "free" }; const c = playable(g, 0, true)[0]; expect(c.as).toEqual([0, 1, 2, 3, 4, 5]);
     go(g, I.playCard(g, { seat: 0, play: { uid: c.uid, as: 4 } }, true)); expect(g.players[4].classes.length).toBe(3); expect(g.players[0].classes).toHaveLength(0);
   });
+  test("Mystic: a card you played goes in front of a player after it has resolved, who may pick it up", () => {
+    const uid = (g: Game) => g.players[0].hand[0].uid;
+    const g = table({ 0: ["mystic"] }, { 0: ["scope"] }); g.moment = { k: "free" }; const c = uid(g);
+    const seen = go(g, I.playCard(g, { seat: 0, play: { uid: c } }, true), (a) => ({ pick: [a.title.startsWith("Mystic") ? "2" : "5"] }));
+    expect(seen).toEqual(["Scope: choose a target", "Mystic: put Scope in front of any player"]); expect(hp(g)[5]).toBe(27);
+    expect(g.players[2].front.map((x) => x.uid)).toEqual([c]); expect(g.abilityDiscard).toEqual([]); expect(g.moment.k).toBe("free");
+    go(g, I.turnStart(g, 2), (a) => (a.title.startsWith("You may pick up") ? { pick: [String(c)] } : null)); expect(g.players[2].hand.map((x) => x.uid)).toEqual([c]);
+    // Not for a teammate's card, and with Sergeant for whoever really played it.
+    const mate = table({ 2: ["mystic"] }, { 0: ["scope"] }); mate.moment = { k: "free" }; go(mate, I.playCard(mate, { seat: 0, play: { uid: uid(mate) } }, true)); expect(mate.abilityDiscard).toHaveLength(1);
+    const as = table({ 0: ["mystic"], 2: ["sergeant"] }, { 0: ["scope"] }); as.moment = { k: "free" }; go(as, I.playCard(as, { seat: 0, play: { uid: uid(as), as: 2 } }, true), (a) => ({ pick: [a.options.at(-1)!.id] })); expect(as.players[5].front).toHaveLength(1);
+    // A card that ends the game is just discarded.
+    const end = table({ 0: ["mystic"] }, { 0: ["scope"] }); end.moment = { k: "free" }; for (const s of [1, 3, 5]) end.players[s].hp = s === 5 ? 3 : 0;
+    expect(go(end, I.playCard(end, { seat: 0, play: { uid: uid(end) } }, true), () => ({ pick: ["5"] }))).toHaveLength(1); expect(end.abilityDiscard).toHaveLength(1);
+  });
   test("Scope: the opposite team aims at the target, who takes 3 damage", () => {
     const g = table({}, { 0: ["scope"] }); g.moment = { k: "free" }; go(g, I.playCard(g, { seat: 0, play: { uid: g.players[0].hand[0].uid } }, true), () => ({ pick: ["5"] }));
     expect(g.players.map((p) => p.target)).toEqual([5, null, 5, null, 5, null]); expect(hp(g)).toEqual([30, 30, 30, 30, 30, 27]);

@@ -10,7 +10,7 @@ export const SPEEDS = [1, 1.5, 2, 3];
 export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, speed: 1 };
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][]; cup?: Cup | null }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
