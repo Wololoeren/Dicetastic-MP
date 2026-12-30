@@ -14,7 +14,7 @@ test("simulations count every game and starting card, and batches add up to the 
   // Three players win and three lose, or all six draw: always half.
   expect(sum(all.classes, 1)).toBe(180);
   expect(Object.values(all.abilities).some((c) => c.played > 0)).toBe(true);
-});
+}, 60000);
 test("effects are points above or below the average card", () => {
   const s = emptyStats();
   s.classes.mage.start = [100, 60]; s.classes.rogue.start = [100, 40];

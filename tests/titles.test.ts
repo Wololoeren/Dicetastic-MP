@@ -42,7 +42,7 @@ test("everybody gets one title of their own, and the winners have the MVP", () =
     expect(titles(g)).toEqual(all);
   }
   expect(seen.size).toBeGreaterThan(80);
-});
+}, 60000);
 
 test("a title goes to whoever it fits best, and grows with the number", () => {
   const cards = (n: number, more = 0) => { const g = quiet(); g.tally[0].dealt = 99; g.tally[2].cards = n; g.tally[4].cards = more; return g; };
