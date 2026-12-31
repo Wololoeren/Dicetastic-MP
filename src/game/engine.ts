@@ -614,7 +614,7 @@ function* deal(g: Game, from: number | null, to: number, base: number, why: stri
       }
       if (c.id === "death-knight" && lost >= 3) {
         const n = Math.floor(lost / 3);
-        const t = yield* pickPlayer(g, to, `Death knight: deal ${n} damage to any player`, living(g), (s) => weakest(g, to, s), { min: 0 });
+        const t = yield* pickPlayer(g, to, `Death knight: deal ${n} damage to any player`, living(g), (s) => weakest(g, to, s), { min: 0, harm: { from: to, base: n } });
         if (t !== null) { used(g, c); yield* deal(g, to, t, n, "Death knight"); }
       }
     }
@@ -760,6 +760,46 @@ export function playable(g: Game, seat: number, safe: boolean): Play[] {
   });
 }
 
+/** What these ability cards do is the same whoever plays them. */
+const SAME = new Set(["shield", "luck", "assist", "bless", "curse", "critical-hit", "dagger", "supercharged", "dual-class", "demote", "mind-games"]);
+/** Whether it makes a difference to play this card as another player, with Sergeant. If not, there is no need to ask. */
+export function sergeantMatters(g: Game, { seat, id, as }: Play): boolean {
+  if (!as.includes(seat)) return true;
+  const others = as.filter((s) => s !== seat);
+  if (!others.length) return false;
+  if (!SAME.has(id) && id !== "heal") return true;
+  /** Classes of the own team that react to who plays a card: Priest to its own player, Hunter to allies. */
+  const wakes = (s: number) => working(g).filter((c) => sameTeam(g, c.owner, seat) && (c.id === "priest" ? c.owner === s : c.id === "hunter" && isAlly(g, c.owner, s))).map((c) => c.uid);
+  const healing = (s: number) => (id === "heal" ? g.players[s].classes.reduce((n, c) => n + (active(g, c) ? c.permHeal : 0), 0) : 0);
+  const now = wakes(seat);
+  return others.some((s) => healing(s) > healing(seat) || wakes(s).some((c) => !now.includes(c)));
+}
+/**
+ * What damage would really cost this player, with all classes that always work and Rogue, if nobody responds. It plays the hit on a
+ * copy of the table, so it also works with what one player can see.
+ */
+export function foresee(g: Game, from: number, to: number, base: number, extra = 0): { lost: number; dies: boolean } {
+  const copy = structuredClone({ ...g, log: [], fx: [] }) as Game;
+  copy.usedTurn ??= [];
+  copy.usedRound ??= [];
+  // Hidden cards only count.
+  for (const p of copy.players) p.hand = p.hand.map((c) => c ?? { uid: -1, id: "", copy: 0 });
+  const p = copy.players[to], before = p.hp, it = deal(copy, from, to, base, "", { extra });
+  // The first pause comes right after the health has changed.
+  for (let r = it.next(); !r.done && r.value.t === "ask";) {
+    const { kind, seats } = r.value.ask;
+    r = it.next(kind === "window" ? { seat: seats[0], pass: true } : { seat: seats[0], pick: ["yes"] });
+  }
+  return { lost: before - p.hp, dies: before > 0 && p.hp <= 0 };
+}
+/** The same for the damage roll on the table, as it is now. */
+export function foreseeRoll(g: Game): { to: number; lost: number; dies: boolean } | null {
+  const r = g.roll, to = r ? mainTarget(g, r.seat) : null;
+  const total = r && r.kind === "damage" ? r.total ?? Math.max(0, r.sum + r.perDie * r.count) * r.times : 0;
+  if (!r || to === null || !total || !alive(g.players[to])) return null;
+  return { to, ...foresee(g, r.seat, to, total, r.count * working(g, "human").filter((c) => sameTeam(g, c.owner, r.seat)).length) };
+}
+
 /** Plays an ability card. With Sergeant, `me` is the player it is played as; `by` still makes the choices. */
 function* playCard(g: Game, a: Answer, safe: boolean): Gen {
   const by = a.seat;
@@ -789,7 +829,7 @@ function* playCard(g: Game, a: Answer, safe: boolean): Gen {
       if (t !== null) { used(g, c, 2); yield* heal(g, me, t, 1, "Priest"); }
     }
     if (c.id === "hunter" && isAlly(g, c.owner, me)) {
-      const t = yield* pickPlayer(g, c.owner, "Hunter: deal 3 damage to any player", living(g), (s) => weakest(g, c.owner, s), { min: 0 });
+      const t = yield* pickPlayer(g, c.owner, "Hunter: deal 3 damage to any player", living(g), (s) => weakest(g, c.owner, s), { min: 0, harm: { from: c.owner, base: 3 } });
       if (t !== null) { used(g, c, 1); yield* deal(g, c.owner, t, 3, "Hunter"); }
     }
   }
@@ -843,7 +883,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
       return;
     }
     case "backstab": {
-      const t = yield* pickPlayer(g, by, "Backstab: deal 6 damage to any player", living(g), (s) => weakest(g, by, s));
+      const t = yield* pickPlayer(g, by, "Backstab: deal 6 damage to any player", living(g), (s) => weakest(g, by, s), { harm: { from: me, base: 6 } });
       if (t !== null) yield* deal(g, me, t, 6, label);
       return;
     }
@@ -868,7 +908,7 @@ function* effect(g: Game, id: string, me: number, by: number): Gen {
     case "trio": yield* chooseOf(g, by, me, yield* pickDeck(g, by, "Trio: choose 1 of 3 from any deck"), 3); return;
     case "treasure-map": yield* chooseOf(g, by, me, "ability", 4); return;
     case "scope": {
-      const t = yield* pickPlayer(g, by, "Scope: choose a target", living(g), (s) => weakest(g, by, s));
+      const t = yield* pickPlayer(g, by, "Scope: choose a target", living(g), (s) => weakest(g, by, s), { harm: { from: me, base: 3 } });
       if (t !== null) for (const q of g.players) if (!sameTeam(g, q.seat, t)) aim(g, q.seat, t);
       if (t !== null) yield* deal(g, me, t, 3, label);
       return;
@@ -983,7 +1023,7 @@ function* setAside(g: Game, r: Roll, idx: number[]): Gen {
   for (const i of idx) {
     const v = r.dice[i].v;
     for (const c of working(g)) {
-      if (r.kind === "attack" && c.id === "shaman" && v <= 2) { used(g, c); yield* draw(g, c.owner, 1, "Shaman"); }
+      if (r.kind === "attack" && c.id === "shaman" && v <= 2 && !g.usedTurn.includes(`s${c.uid}`)) { g.usedTurn.push(`s${c.uid}`); used(g, c); yield* draw(g, c.owner, 1, "Shaman"); }
       if (r.kind === "damage" && c.id === "wizard" && c.owner === r.seat) { c.bank++; used(g, c); }
       if (c.id === "witch" && c.owner === r.seat && v === 5) {
         if (r.kind === "attack") { c.fives++; used(g, c); }

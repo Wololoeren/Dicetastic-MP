@@ -25,6 +25,16 @@ test("Witch sets aside 5's which another player would roll again", () => {
   expect(faces(plain, attackDice(plain, 0).dice)).toEqual([6]);
   expect(faces(witch, attackDice(witch, 0).dice)).toEqual([5, 6]);
 });
+test("a low last die is worth keeping for the first card from Shaman, not after that", () => {
+  const last = (classes: Record<number, string[]>, held: number) => {
+    const g = table(classes); roll(g, "attack", [6, 6, 2, held], { sum: 10 }); g.roll!.dice[3].held = true;
+    return faces(g, attackDice(g, 0).dice);
+  };
+  expect(last({}, 6)).toEqual([6, 6]);
+  expect(last({ 2: ["shaman"] }, 6)).toEqual([2, 6, 6]);
+  expect(last({ 2: ["shaman"] }, 1)).toEqual([6, 6]);
+  expect(last({ 1: ["shaman"] }, 6)).toEqual([6, 6]);
+});
 test("Warlock and Luck reroll a low last die, and there is always a die to reroll", () => {
   const g = table({ 0: ["warlock"] });
   roll(g, "attack", [1], { sum: 28 });

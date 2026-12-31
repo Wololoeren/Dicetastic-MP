@@ -4,7 +4,7 @@ import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
 import { CLASS_LIMITS, HAND_LIMITS } from "@/game/engine";
 import { LENGTHS } from "@/net/cup";
-import { SPEEDS } from "@/net/table";
+import { REACT, SPEEDS, THINK } from "@/net/table";
 import { speedName } from "./BotMenu";
 import QrCode from "./QrCode";
 
@@ -43,6 +43,7 @@ export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net;
             <div className="menuRow" style={{ gap: "0.875rem" }}>
               {s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.resume(name)}>Continue hosting {s.saved.code}</button>}
               {s.last && !s.saved && <button type="button" className="btnGhost" disabled={!named} onClick={() => net.join(s.last!, name)}>Return to {s.last}</button>}
+              <button type="button" className="btnGhost" onClick={() => net.practice(name)}>Learn to play</button>
               <button type="button" className="btnGhost" onClick={onCards}>View the cards</button>
               <button type="button" className="btnGhost" onClick={onRules}>Rules</button>
               <a className="btnGhost" href={DISCORD} target="_blank" rel="noopener noreferrer">Discord</a>
@@ -54,9 +55,6 @@ export function Home({ net, sound, onCards, onStatistics, onRules }: { net: Net;
     </main>
   );
 }
-
-const REACT = [[5, "5 seconds"], [10, "10 seconds"], [20, "20 seconds"], [0, "No limit"]] as const;
-const THINK = [[45, "45 seconds"], [90, "90 seconds"], [180, "3 minutes"], [0, "No limit"]] as const;
 
 export function LobbyScreen({ net }: { net: Net }) {
   const { lobby, host } = net.state;

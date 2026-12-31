@@ -13,11 +13,11 @@ afterEach(() => { vi.useRealTimers(); });
 
 /** As it arrives at a player: through JSON, without what is hidden from them. */
 const seen = (t: Table): View => JSON.parse(JSON.stringify(t.view(0)));
-const draw = (view: View) => renderToString(createElement(Board, { net: { state: { at: 0, host: true } } as unknown as Net, view, play: () => {} }));
+const draw = (view: View) => renderToString(createElement(Board, { net: { state: { emotes: [], at: 0, host: true } } as unknown as Net, view, play: () => {} }));
 function seated() {
   const t = new Table("TEST", () => {});
   t.seats[0] = { ...t.seats[0], name: "Host", kind: "human", token: "h", online: true };
-  t.options = { react: 0, think: 0, games: 1, classes: 4, hand: 0, speed: 1 };
+  t.options = { react: 0, think: 0, games: 1, classes: 4, hand: 0, speed: 1, suggest: 0 };
   return t;
 }
 function random(a: number) {

@@ -15,7 +15,9 @@ const GAMES = 12000;
 /** Set by hand: numbers that were asked for, and scales with an end. */
 const FIXED = { cards: [4, 10, 18], hunter: [3, 7, 11], scratch: [60, 85, 100], hair: [3, 5, 7] };
 /** How many games to balance the titles with, how often, and the biggest head start. */
-const BALANCE = 4000, TIMES = 40, MOST = 1;
+const BALANCE = 4000, TIMES = 40;
+/** Two classes that met are rarer and more fun than most, so they may push others aside. */
+const most = (id) => (/[+<>]/.test(id) ? 2 : 1);
 
 if (!isMainThread) {
   const { measure } = await import(workerData.url);
@@ -85,7 +87,7 @@ if (!isMainThread) {
   const total = sum(Object.values(share));
   for (let i = 0; i < TIMES; i++) {
     const got = give(ends.slice(0, BALANCE));
-    for (const id in share) start[id] = Math.max(-MOST, Math.min(MOST, start[id] + 0.2 * Math.log((share[id] / total * 5 * BALANCE + 5) / (sum(got[id]) + 5))));
+    for (const id in share) start[id] = Math.max(-most(id), Math.min(most(id), start[id] + 0.2 * Math.log((share[id] / total * 5 * BALANCE + 5) / (sum(got[id]) + 5))));
   }
   const given = give(ends.slice(BALANCE));
   const later = games - BALANCE;

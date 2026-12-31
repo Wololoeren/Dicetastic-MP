@@ -169,6 +169,8 @@ export interface AskData {
   plays: Play[];
   /** Nothing is half resolved, so other players may play an ability card now. */
   safe: boolean;
+  /** The damage which the chosen player will get, before their classes and those of the attacker change it. */
+  harm?: { from: number; base: number };
   /** The class whose Active this is; its owner may have it answered by itself. */
   auto?: string;
 }

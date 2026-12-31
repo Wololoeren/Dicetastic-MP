@@ -24,8 +24,18 @@ some changed cards and starting health. [docs/RULINGS.md](docs/RULINGS.md) lists
   statistics of games with a class-limit of 4 and an unlimited hand.
 - **Bot speed**: the host sets it before or during the game, up to 3 times as fast. On a player's own turn only the bots' decisions speed up.
 - Every new game or tournament has other bots, with names from Futurama, South Park, and Rick and Morty (`BOTS` in `src/net/table.ts`).
-- **Titles**: at the end everybody gets one of over 100 titles for how they played, with three ranks (`src/lib/titles.ts`). `npm run titles` measures
-  how rare everything is, so that the title in which somebody stands out most wins.
+- **Titles**: at the end everybody gets one of over 200 titles for how they played, with three ranks (`src/lib/titles.ts`). `npm run titles` measures
+  how rare everything is, so that the title in which somebody stands out most wins. 50 combos and 25 counters of two classes have their own
+  titles (`src/lib/pair-titles.ts`); a combo also counts between allies, and a counter has a title for both ends.
+- **Learn to play** starts a practice game against bots with tips, without a connection and without clocks (`src/components/Coach.tsx`).
+- **Suggest** picks the dice a bot would set aside. It is on in Learn to play; at other tables the host can turn it on in the bot menu,
+  for everybody. During a damage roll, and when you choose whom to damage, the game shows what it would
+  really cost that player if nobody responds (`foresee` in `src/game/engine.ts`).
+- **Pass until my turn** passes on every response until your next turn, unless a hit would kill you.
+- **Emotes**: only their number is sent, so nobody can send anything else.
+- **Keyboard**: for the left hand. 1 to 9 choose, Space confirms and passes, Q says no, W passes until your turn, S suggests dice (if that is on).
+- The host's settings are remembered in the browser for the next table. While it is your turn the title of the tab says so, phones vibrate
+  (not iPhones), and the screen stays on.
 - **Tournament**: the host can choose 3, 5 or 7 games with mixed teams (`src/net/cup.ts`). Everybody on the winning team gets the health their
   team has left as points, and the most points at the end win. Bots keep their points too; whoever takes over a bot takes over its points.
 - Without a sign of life for 15 seconds a bot plays for you, until you are back. Somebody who joins late takes over a bot.

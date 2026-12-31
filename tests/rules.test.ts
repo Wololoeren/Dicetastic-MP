@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { botPlay } from "@/game/bot";
-import { internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus } from "@/game/engine";
+import { foresee, foreseeRoll, internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus, sergeantMatters } from "@/game/engine";
 import { attackLuck, damageLuck, estimate, noLuck } from "@/game/luck";
 import { usesOf } from "@/lib/story";
 import type { Answer, Ask, Game, Gen } from "@/game/types";
@@ -343,6 +343,48 @@ describe("ability cards", () => {
   test("Sergeant: play it as if another player played it", () => {
     const g = table({ 2: ["sergeant"] }, { 0: ["triple-class"] }); g.moment = { k: "free" }; const c = playable(g, 0, true)[0]; expect(c.as).toEqual([0, 1, 2, 3, 4, 5]);
     go(g, I.playCard(g, { seat: 0, play: { uid: c.uid, as: 4 } }, true)); expect(g.players[4].classes.length).toBe(3); expect(g.players[0].classes).toHaveLength(0);
+  });
+  test("Shaman draws once per turn, in the turn of any player, and again in the next turn", () => {
+    const g = table({ 1: ["shaman"], 2: ["shaman"] }); g.turn = 0;
+    dice(g, 1, 2, 1, 2, 1, 1); go(g, I.attack(g, 0));
+    expect(g.tally[1].uses.shaman).toEqual([1]); expect(g.tally[2].uses.shaman).toEqual([1]);
+    expect(g.players[1].hand.length).toBe(1);
+    g.usedTurn = []; dice(g, 1, 2, 1, 2, 1, 1); go(g, I.attack(g, 0));
+    expect(g.tally[1].uses.shaman).toEqual([2]);
+  });
+  test("Sergeant only asks when it makes a difference who plays the card", () => {
+    const asks = (id: string, classes: Record<number, string[]>, moment: Game["moment"] = { k: "free" }) => {
+      const g = table({ ...classes, 2: [...(classes[2] ?? []), "sergeant"] }, { 0: [id] }); g.moment = moment;
+      return sergeantMatters(g, playable(g, 0, true)[0]);
+    };
+    expect(asks("triple-class", {})).toBe(true); expect(asks("demote", {})).toBe(false); expect(asks("dual-class", {})).toBe(false);
+    // Priest heals when its own player plays a card, so Demote is better as that ally. An enemy's Priest is no reason.
+    expect(asks("demote", { 4: ["priest"] })).toBe(true); expect(asks("demote", { 0: ["priest"] })).toBe(false); expect(asks("demote", { 1: ["priest"] })).toBe(false);
+    // Hunter reacts to allies: only its own player would play as somebody else.
+    expect(asks("demote", { 0: ["hunter"] })).toBe(true); expect(asks("demote", { 4: ["hunter"] })).toBe(false);
+    // Only possible as the player who rolls.
+    expect(asks("supercharged", {}, { k: "start", seat: 4 })).toBe(true);
+    const none = table({}, { 0: ["triple-class"] }); none.moment = { k: "free" }; expect(sergeantMatters(none, playable(none, 0, true)[0])).toBe(false);
+  });
+  test("the preview of damage is what really happens when nobody responds, and changes nothing", () => {
+    const cases: [Record<number, string[]>, Record<number, string[]>, number][] = [
+      [{}, {}, 6], [{ 0: ["mage"], 2: ["barbarian"] }, {}, 9], [{ 0: ["pirate"], 1: ["shield-master", "monk"] }, {}, 8], [{ 1: ["dwarf"] }, { 1: ["shield", "bless", "curse"] }, 7],
+      [{ 1: ["ghost"] }, {}, 5], [{ 1: ["orc"] }, {}, 33], [{ 1: ["zombie"] }, {}, 40], [{ 2: ["rogue"] }, {}, 3], [{ 1: ["warrior"], 3: ["beast-master"] }, {}, 12], [{}, {}, 50],
+    ];
+    for (const [classes, hands, n] of cases) {
+      const g = table(classes, hands), before = JSON.stringify(g);
+      const seen = foresee(g, 0, 1, n);
+      // What a player sees: the cards of others are only a number.
+      const { usedTurn, usedRound, ...rest } = g; void usedTurn; void usedRound;
+      expect(foresee({ ...rest, players: g.players.map((p) => ({ ...p, hand: p.seat ? p.hand.map(() => null) : p.hand })) } as unknown as Game, 0, 1, n)).toEqual(seen);
+      expect(JSON.stringify(g)).toBe(before);
+      const it = I.deal(g, 0, 1, n, ""), hp = 30;
+      for (let r = it.next(); !r.done && r.value.t === "ask";) { const k = r.value.ask; r = it.next(k.kind === "window" ? { seat: k.seats[0], pass: true } : { seat: k.seats[0], pick: ["yes"] }); }
+      expect(seen).toEqual({ lost: hp - g.players[1].hp, dies: g.players[1].hp <= 0 });
+    }
+    const g = table({ 2: ["human"] }); g.turn = 0;
+    g.roll = { kind: "damage", seat: 0, tn: 4, dice: [], throws: 1, sum: 8, count: 2, perDie: 0, times: 1, rollovers: 0, warlock: false, cook: false };
+    expect(foreseeRoll(g)).toEqual({ to: 1, lost: 10, dies: false });
   });
   test("Mystic: a card you played goes in front of a player after it has resolved, who may pick it up", () => {
     const uid = (g: Game) => g.players[0].hand[0].uid;

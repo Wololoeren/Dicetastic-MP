@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
 import type { Answer, LogLine } from "@/game/types";
-import { AUTO_DEFAULT, SAVE_VERSION, Table, type Options, type Save, type Seat, type View } from "./table";
+import { AUTO_DEFAULT, DEFAULT_OPTIONS, knownOptions, SAVE_VERSION, Table, type Options, type Save, type Seat, type View } from "./table";
 
 const PREFIX = "dicetastic-mp-v1-";
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -14,9 +14,15 @@ const SAVE_KEY = "dicetastic-mp-host";
 const NAME_KEY = "dicetastic-mp-name";
 const TOKEN_KEY = "dicetastic-mp-token";
 const LAST_KEY = "dicetastic-mp-last";
+const OPTIONS_KEY = "dicetastic-mp-options";
 const PING = 4000;
 /** Without a sign of life for this long, somebody counts as disconnected and a bot fills in. */
 const GONE = 15000;
+
+/** What players can say without a chat. Others only get the number, so nobody can send anything else. */
+export const EMOTES: [face: string, name: string][] = [["👍", "Nice"], ["😂", "Haha"], ["😱", "Oh no"], ["😡", "Grr"], ["😭", "Why me"], ["🍀", "Good luck"], ["🎯", "You're next"], ["❤️", "Thank you"]];
+const EMOTE_SHOWN = 3500, EMOTE_REST = 1200;
+export interface Emote { n: number; seat: number; e: number }
 
 export interface Lobby { code: string; you: number; seats: Pick<Seat, "name" | "kind" | "online">[]; options: Options; started: boolean }
 type ToHost =
@@ -26,9 +32,10 @@ type ToHost =
   | { t: "seat"; seat: number }
   | { t: "auto"; cls: string; on: boolean }
   | { t: "log" }
+  | { t: "emote"; e: number }
   | { t: "ping" }
   | { t: "bye" };
-type ToClient = { t: "lobby"; lobby: Lobby } | { t: "view"; view: View } | { t: "log"; lines: LogLine[] } | { t: "sorry"; why: string } | { t: "ended" } | { t: "pong" };
+type ToClient = { t: "lobby"; lobby: Lobby } | { t: "view"; view: View } | { t: "log"; lines: LogLine[] } | { t: "emote"; seat: number; e: number } | { t: "sorry"; why: string } | { t: "ended" } | { t: "pong" };
 
 /** Messages travel as JSON text: PeerJS' own format would turn every `undefined` of the game into `null`. */
 const pack = (m: ToHost | ToClient) => JSON.stringify(m);
@@ -50,8 +57,11 @@ export interface Session {
   saved: { code: string; round?: string } | null;
   last: string | null;
   name: string;
+  /** A game against bots with explanations, only in this browser. */
+  practice: boolean;
+  emotes: Emote[];
 }
-const START: Session = { phase: "home", host: false, lobby: null, view: null, at: 0, error: null, lost: false, saved: null, last: null, name: "" };
+const START: Session = { phase: "home", host: false, lobby: null, view: null, at: 0, error: null, lost: false, saved: null, last: null, name: "", practice: false, emotes: [] };
 
 const store = {
   get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -88,6 +98,8 @@ export function useSession() {
   /** Changes whenever we leave, so late callbacks of an old connection do nothing. */
   const life = useRef(0);
   const timers = useRef<ReturnType<typeof setInterval>[]>([]);
+  const training = useRef(false);
+  const emoted = useRef({ n: 0, last: new Map<number, number>() });
   /** The table we are at, to go back to it after `npm run dev` has replaced the code under a running game. */
   const at = useRef<{ name: string; code?: string } | null>(null);
 
@@ -98,6 +110,7 @@ export function useSession() {
 
   const close = useCallback(() => {
     life.current++;
+    training.current = false;
     timers.current.forEach(clearInterval);
     timers.current = [];
     table.current?.stop();
@@ -127,8 +140,24 @@ export function useSession() {
     const mine = t.seats.findIndex((s) => s.token === token());
     for (const [c, { seat }] of seatOf.current) send(c, t.started ? { t: "view", view: t.view(seat) } : { t: "lobby", lobby: lobbyFor(t, seat) });
     patch({ phase: t.started ? "game" : "lobby", lobby: lobbyFor(t, mine), view: t.started ? t.view(mine) : null, at: Date.now() });
-    store.set(SAVE_KEY, t.started && (!t.over || t.cup) ? JSON.stringify(t.save()) : null);
+    // A practice game doesn't replace a real one that can be continued.
+    if (!training.current) store.set(SAVE_KEY, t.started && (!t.over || t.cup) ? JSON.stringify(t.save()) : null);
   }, [patch]);
+
+  const show = useCallback((seat: number, e: number) => {
+    if (!EMOTES[e]) return;
+    const n = ++emoted.current.n;
+    setState((s) => ({ ...s, emotes: [...s.emotes.filter((x) => x.seat !== seat), { n, seat, e }] }));
+    setTimeout(() => setState((s) => ({ ...s, emotes: s.emotes.filter((x) => x.n !== n) })), EMOTE_SHOWN);
+  }, []);
+  /** On the host: passes it on to everybody, but not faster than people can look. */
+  const tell = useCallback((seat: number, e: number) => {
+    const { last } = emoted.current, now = Date.now();
+    if (!Number.isInteger(e) || !EMOTES[e] || now - (last.get(seat) ?? 0) < EMOTE_REST) return;
+    last.set(seat, now);
+    for (const c of seatOf.current.keys()) send(c, { t: "emote", seat, e });
+    show(seat, e);
+  }, [show]);
 
   const arrive = useCallback((c: DataConnection, m: Extract<ToHost, { t: "hello" }>) => {
     const t = table.current;
@@ -171,6 +200,7 @@ export function useSession() {
       p.on("open", () => {
         if (me !== life.current || table.current) return;
         const t = (table.current = new Table(code, publish, save));
+        if (!save) { try { t.options = knownOptions(JSON.parse(store.get(OPTIONS_KEY) ?? "null")); } catch { /* start with the normal ones */ } }
         const old = t.seats.findIndex((s) => s.token === token());
         // Resumed from another tab: the host's old seat has their name, or is the one that was saved first.
         const named = t.seats.findIndex((s) => s.kind === "human" && s.name === cleanName(name));
@@ -190,6 +220,7 @@ export function useSession() {
           if (m.t === "log") send(c, { t: "log", lines: t.story(s.seat) });
           if (m.t === "answer") t.answer(s.seat, m.group, m.a);
           if (m.t === "play") t.interrupt(s.seat, m.a);
+          if (m.t === "emote" && t.started) tell(s.seat, m.e);
           if (m.t === "auto") t.setAuto(s.seat, m.cls, !!m.on);
           if (m.t === "bye") { depart(c); c.close(); }
           if (m.t === "seat" && !t.started && t.seats[m.seat]?.kind === "open") {
@@ -215,7 +246,20 @@ export function useSession() {
     };
     open(save?.code ?? newCode());
     timers.current.push(setInterval(() => { for (const [c, s] of [...seatOf.current]) if (Date.now() - s.seen > GONE) { depart(c); c.close(); } }, 3000));
-  }, [arrive, close, depart, home, patch, publish]);
+  }, [arrive, close, depart, home, patch, publish, tell]);
+
+  /** Alone against bots, without a connection and without clocks. */
+  const practice = useCallback((name: string) => {
+    close();
+    at.current = null;
+    training.current = true;
+    store.set(NAME_KEY, name);
+    patch({ ...START, name, phase: "opening", host: true, practice: true });
+    const t = (table.current = new Table("", publish));
+    t.options = { ...DEFAULT_OPTIONS, react: 0, think: 0, suggest: 1 };
+    t.seats[0] = { ...t.seats[0], name, kind: "human", token: token(), online: true };
+    t.start(randomInts(1)[0]);
+  }, [close, patch, publish]);
 
   /* -------------------------------------------------------------- client */
 
@@ -249,6 +293,7 @@ export function useSession() {
           if (m.t === "ended") return home("The host has closed the table.");
           if (m.t === "pong") return;
           if (m.t === "log") { asked.current?.(m.lines); return; }
+          if (m.t === "emote") return show(m.seat, m.e);
           joined = true;
           busy = false;
           store.set(LAST_KEY, code);
@@ -272,7 +317,7 @@ export function useSession() {
       if (Date.now() - since > 10000) busy = false;
       connect();
     }, PING));
-  }, [close, home, patch]);
+  }, [close, home, patch, show]);
 
   // A hot reload runs the cleanup above, which ends the table, but leaves its last picture on the screen.
   useEffect(() => {
@@ -293,7 +338,9 @@ export function useSession() {
     host: useCallback((name: string) => { store.set(SAVE_KEY, null); void openHost(cleanName(name)); }, [openHost]),
     resume: useCallback((name: string) => { const s = readSave(); if (s) void openHost(cleanName(name), s); }, [openHost]),
     join: useCallback((code: string, name: string) => void join(code, cleanName(name)), [join]),
+    practice: useCallback((name: string) => practice(cleanName(name)), [practice]),
     leave: useCallback(() => {
+      if (training.current) return home();
       if (table.current) for (const c of seatOf.current.keys()) send(c, { t: "ended" });
       else toHost({ t: "bye" });
       store.set(SAVE_KEY, null);
@@ -316,13 +363,14 @@ export function useSession() {
     again: useCallback(() => {
       const t = table.current;
       if (!t) return;
+      if (training.current) return practice(t.seats[mySeat()].name);
       const fresh = new Table(t.code, publish);
       fresh.options = t.options;
       fresh.seats = t.seats.map((s) => (s.kind === "human" && s.online ? { ...s, past: undefined } : { name: "", kind: "open", online: false, auto: [...AUTO_DEFAULT] }));
       t.stop();
       table.current = fresh;
       publish();
-    }, [publish]),
+    }, [practice, publish]),
     seat: useCallback((seat: number) => {
       const t = table.current;
       if (!t) return toHost({ t: "seat", seat });
@@ -331,7 +379,14 @@ export function useSession() {
       [t.seats[seat], t.seats[from]] = [t.seats[from], t.seats[seat]];
       publish();
     }, [publish, toHost]),
-    options: useCallback((o: Options) => { if (table.current) { table.current.options = o; publish(); } }, [publish]),
+    options: useCallback((o: Options) => {
+      if (!table.current) return;
+      table.current.options = o;
+      if (!training.current) store.set(OPTIONS_KEY, JSON.stringify(o));
+      publish();
+    }, [publish]),
+    /** `e` is the place in EMOTES. */
+    emote: useCallback((e: number) => { if (table.current) tell(mySeat(), e); else toHost({ t: "emote", e }); }, [tell, toHost]),
     answer: useCallback((group: number, a: Omit<Answer, "seat">) => {
       const full = { ...a, seat: -1 };
       if (table.current) table.current.answer(mySeat(), group, full); else toHost({ t: "answer", group, a: full });

@@ -42,6 +42,8 @@ Where the prototype's code and the rules README differ, the README wins.
   they may share a class themselves.
 - **Witch** gains +2 to the *next* attack-score for each 5 set aside in an attack roll. The original card gives +1 to the attack-score of the
   same roll. In bot games Witch was the weakest class.
+- **Shaman** draws once per turn, in the turn of any player, however many 1's and 2's are set aside. The original card draws for every die.
+  In bot games Shaman was the strongest class.
 - **Starting health** is balanced with bot games, in steps of 5 and by at most 10. 5 health is worth about 2.5 percentage points of win
   chance. The original numbers are in `HEALTH` in `scripts/make-cards.mjs`.
   - −10: Shaman 20, Halfling 20, Bard 20, Sergeant 30, Warrior 40, Tinker 20, Necromancer 20, Joker 30
@@ -75,7 +77,7 @@ Where the prototype's code and the rules README differ, the README wins.
   combination of Medusa or Ranger, or Beast-Master's die, you may roll on without setting aside more.
 - Luck and Assist only change dice that are not set aside yet.
 - Druid's 1's in a combination count as +1.
-- Shaman draws for each die. Cook flips one rolled die per throw.
+- Cook flips one rolled die per throw.
 - Witch's self-inflicted damage also counts 5's in damage rolls.
 - Medusa at 37 or higher: every enemy takes 5 for each of your own inactive classes, and your turn ends.
 

@@ -1,16 +1,27 @@
 /** Runs one game on the host: clocks, bots, hidden information and saving. Knows nothing about the network. */
-import { CLASS_LIMIT, HAND_LIMIT, newGame, play } from "@/game/engine";
-import { newCup, scores, type Cup, type Row, type Score } from "./cup";
+import { CLASS_LIMIT, CLASS_LIMITS, HAND_LIMIT, HAND_LIMITS, newGame, play } from "@/game/engine";
+import { LENGTHS, newCup, scores, type Cup, type Row, type Score } from "./cup";
 import type { AbilityInst, Answer, AskData, Game, Gen, LogLine, Play, Player, Step } from "@/game/types";
 
 export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[]; /** The finished games of a tournament. */ past?: Score[] }
 /** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit, `hand` the hand-limit (0 is unlimited), `speed` how many times faster the bots play. */
-export interface Options { react: number; think: number; games: number; classes: number; hand: number; speed: number }
+/** `suggest` is 1 when everybody at the table gets the button that suggests dice. */
+export interface Options { react: number; think: number; games: number; classes: number; hand: number; speed: number; suggest: number }
 export const SPEEDS = [1, 1.5, 2, 3];
-export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, hand: HAND_LIMIT, speed: 1 };
+export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, hand: HAND_LIMIT, speed: 1, suggest: 0 };
+/** What the host can choose for `react` and `think`. */
+export const REACT: [number, string][] = [[5, "5 seconds"], [10, "10 seconds"], [20, "20 seconds"], [0, "No limit"]];
+export const THINK: [number, string][] = [[45, "45 seconds"], [90, "90 seconds"], [180, "3 minutes"], [0, "No limit"]];
+/** The settings of last time, as far as they can still be chosen. */
+export function knownOptions(saved: unknown): Options {
+  const may: Record<keyof Options, number[]> = { react: REACT.map(([n]) => n), think: THINK.map(([n]) => n), games: [1, ...LENGTHS], classes: CLASS_LIMITS, hand: HAND_LIMITS, speed: SPEEDS, suggest: [0, 1] };
+  const out = { ...DEFAULT_OPTIONS };
+  if (saved && typeof saved === "object") for (const k of Object.keys(out) as (keyof Options)[]) { const v = (saved as Partial<Options>)[k]; if (v !== undefined && may[k].includes(v)) out[k] = v; }
+  return out;
+}
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][]; cup?: Cup | null }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
@@ -44,6 +55,8 @@ export interface View {
   /** Milliseconds left on the clock when this was sent. */
   left: number | null;
   auto: string[];
+  /** The host allows the button that suggests dice. */
+  suggest: boolean;
   seats: Pick<Seat, "name" | "kind" | "online">[];
   /** The tournament, with the points of the game that just ended. `next`: who sits where in the next game. */
   cup: { game: number; games: number; rows: Row[]; next: number[] | null } | null;
@@ -218,12 +231,13 @@ export class Table {
         classLeft: classDeck.length, abilityLeft: abilityDeck.length,
         log: this.story(you).slice(-120),
       },
-      ask: ask && mine ? { id: ask.id, group: ask.group, seats: [you], kind: ask.kind, title: ask.title, text: ask.text, options: ask.options, min: ask.min, max: ask.max, ordered: ask.ordered, acts: ask.acts.filter((a) => a.seat === undefined || a.seat === you), plays, safe: ask.safe, auto: ask.auto } : null,
+      ask: ask && mine ? { id: ask.id, group: ask.group, seats: [you], kind: ask.kind, title: ask.title, text: ask.text, options: ask.options, min: ask.min, max: ask.max, ordered: ask.ordered, acts: ask.acts.filter((a) => a.seat === undefined || a.seat === you), plays, safe: ask.safe, auto: ask.auto, harm: ask.harm } : null,
       plays,
       waiting: ask && ask.kind !== "window" ? ask.seats : [],
       responding: ask?.kind === "window",
       left: this.clock && ask ? Math.max(0, this.clock.ends - Date.now()) : null,
       auto: this.seats[you].auto,
+      suggest: !!this.options.suggest,
       seats: this.seats.map(({ name, kind, online }) => ({ name, kind, online })),
       cup: this.standing(),
     };

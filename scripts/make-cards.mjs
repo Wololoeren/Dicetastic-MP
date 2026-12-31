@@ -14,6 +14,7 @@ const CHANGED = [
   ["Merge", "Steal classes from allies you may not take their last class and you may not take so you have more than 4.", "Take all classes from one ally. That ally then draws that many new classes."],
   ["Stealth", "Make a player untargetable for the rest of this round.", "Choose a player on your team. Everybody who has that player as main target has the next living player of your team clockwise as main target from now on."],
   ["Luck", "up to 3 free dice", "all free dice"],
+  ["Shaman", "during attack rolls.", "during attack rolls, once per turn."],
   ["Scope", "main target from now on.", "main target from now on. Deal 3 damage to that player."],
 ];
 /** Starting health, balanced with simulations: the original, and ours. See docs/RULINGS.md. */

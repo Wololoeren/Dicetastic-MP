@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /** A button in the top bar with a small panel that drops down from it. A click elsewhere or Escape closes it. */
-export default function Popover({ button, children }: { button: ReactNode; children: ReactNode }) {
+export default function Popover({ button, children, once }: { button: ReactNode; children: ReactNode; /** A choice closes it. */ once?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function Popover({ button, children }: { button: ReactNode; child
   return (
     <span className="popover" ref={box}>
       <button type="button" className="barButton" aria-expanded={open} onClick={() => setOpen(!open)}>{button}</button>
-      {open && <span className="popoverBox panel">{children}</span>}
+      {open && <span className="popoverBox panel" onClick={once ? (e) => (e.target as Element).closest("button") && setOpen(false) : undefined}>{children}</span>}
     </span>
   );
 }

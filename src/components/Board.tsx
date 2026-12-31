@@ -1,7 +1,10 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ABILITIES, CLASSES } from "@/game/cards";
-import { alive as living, classLimit, dieDamage, freeIdx, handLimit, isMatch, mainTarget, minSetAside, normalHand, playable, scoreBonus, validAct } from "@/game/engine";
+import { attackDice, damageAct, warlockCost } from "@/game/bot";
+import { alive as living, classLimit, dieDamage, foresee, foreseeRoll, freeIdx, handLimit, isMatch, mainTarget, minSetAside, normalHand, playable, scoreBonus, sergeantMatters, validAct } from "@/game/engine";
+import { EMOTES } from "@/net/session";
+import { useAlert, useKeys } from "./attention";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
 import Standings, { champion, NextTeams } from "./Standings";
 import type { Net } from "@/net/session";
@@ -69,6 +72,10 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const [card, setCard] = useState<number | null>(null);
   /** A card that Sergeant allows to be played as somebody else, and whether to do so was already answered. */
   const [sergeant, setSergeant] = useState<{ uid: number; yes: boolean } | null>(null);
+  /** What to do with the suggested dice. */
+  const [tip, setTip] = useState<string | null>(null);
+  /** Passing on everything until the next turn; `left` once the turn it was chosen in is over. */
+  const [skip, setSkip] = useState<{ left: boolean } | null>(null);
   const [aside, setAside] = useState(false);
   const [look, setLook] = useState<number | null>(null);
   useSounds(view, play);
@@ -76,14 +83,24 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   // A new question or a new throw: forget what was selected for the last one.
   const moment = `${ask?.id}/${g.roll?.kind}/${g.roll?.throws}`;
   const [seen, setSeen] = useState(moment);
-  if (seen !== moment) { setSeen(moment); setDice([]); setPicks([]); setAside(false); }
+  if (seen !== moment) { setSeen(moment); setDice([]); setPicks([]); setAside(false); setTip(null); }
+
+  if (skip && !skip.left && g.turn !== you) setSkip({ left: true });
+  if (skip && (g.phase !== "play" || (skip.left && g.turn === you))) setSkip(null);
+  // It still asks when this would kill you.
+  const deadly = !!g.hit && g.hit.to === you && g.hit.amount >= me.hp;
+  const passing = !!skip && ask?.kind === "window" && !deadly;
+  const { answer } = net, group = ask?.group, id = ask?.id;
+  useEffect(() => { if (passing && group !== undefined) answer(group, { pass: true }); }, [passing, group, id, answer]);
+  useAlert(view, passing);
+  useKeys();
 
   const send: Send = (a) => { if (ask) net.answer(ask.group, a); };
   const now = view.plays.length ? view.plays : ask?.plays ?? [];
   const soon = g.phase === "play" ? playable(game, you, true).filter((p) => !TIMED.has(p.id) && !now.some((n) => n.uid === p.uid)) : [];
   const canPlay = (uid: number) => now.find((p) => p.uid === uid) ?? soon.find((p) => p.uid === uid);
   const playIt = (p: Play, as?: number) => {
-    if (as === undefined && p.as.some((s) => s !== you)) return setSergeant({ uid: p.uid, yes: false });
+    if (as === undefined && sergeantMatters(game, p)) return setSergeant({ uid: p.uid, yes: false });
     const a = { play: { uid: p.uid, as: as ?? you } };
     if (ask && now.includes(p)) send(a); else net.interrupt(a);
     setCard(null);
@@ -99,7 +116,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   // Whoever you point at or tap shows their main target. The dead have none.
   const aims = look !== null && g.phase === "play" && alive(g.players[look]) ? mainTarget(game, look) ?? undefined : undefined;
   const seatProps = (seat: number) => ({
-    view, seat, first: first.fx, aimed: target === seat, onZoom: setZoom, aims: look === seat ? aims : undefined, onLook: setLook,
+    view, seat, first: first.fx, aimed: target === seat, onZoom: setZoom, aims: look === seat ? aims : undefined, onLook: setLook, emote: net.state.emotes.find((x) => x.seat === seat),
     pick: pickSeats.find((o) => o.seat === seat) ? () => send({ pick: [String(seat)] }) : undefined,
   });
   const cardPick = ask?.kind === "pick" && ask.options.some((o) => o.cls || o.ability) ? ask : null;
@@ -108,6 +125,18 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const choosing = !!diePick || (ask?.kind === "act" && ask.acts.some((a) => a.max > 0));
   /** In a damage roll without other things to do, only dice that match can be chosen. */
   const canChoose = (i: number) => choosing && freeDice.includes(i) && (!!diePick || !!ask?.acts.some((a) => a.max > 0 && (a.id !== "go" || validAct(game, "go", [i]))));
+  /** Selects the dice a bot would choose. */
+  const suggest = !view.suggest || !ask || ask.kind !== "act" || !g.roll || g.roll.seat !== you ? undefined : () => {
+    if (g.roll!.kind === "attack") {
+      const may = ask.acts.some((a) => a.id === "warlock"), best = attackDice(game, you, may), again = may && best.reroll.gain > warlockCost(game, you);
+      setDice(again ? best.reroll.dice : best.dice);
+      return setTip(again ? "Warlock" : `Set aside ${best.dice.length}`);
+    }
+    const go = ask.acts.find((a) => a.id === "go"), best = damageAct(game, you, ask.acts, ask.acts.some((a) => a.id === "on") || go?.label === "Roll on");
+    const d = best.dice.length || best.act !== "go" ? best.dice : freeDice.filter((i) => isMatch(game, g.roll!, g.roll!.dice[i].v));
+    setDice(d);
+    setTip(best.act === "go" && d.length ? `Set aside ${d.length}` : ask.acts.find((a) => a.id === best.act)?.label ?? null);
+  };
   const zoomed = zoom && "cls" in zoom && zoom.uid !== undefined ? g.players.flatMap((p) => p.classes).find((c) => c.uid === zoom.uid) : undefined;
 
   return (
@@ -127,7 +156,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
                       onClick={canChoose(i) ? () => setDice(dice.includes(i) ? dice.filter((x) => x !== i) : [...dice, i]) : undefined} />
                   ))}
                 </div>
-                <Sum view={view} dice={ask?.kind === "act" ? dice : []} />
+                <Sum view={view} game={game} dice={ask?.kind === "act" ? dice : []} />
               </div>
             )}
             <div className="askPart">
@@ -145,7 +174,9 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
                   <button type="button" className="btnGhost" onClick={() => setSergeant(null)}>Cancel</button>
                 </div>
               </>
-            ) : ask ? <Question view={view} ask={ask} dice={dice} send={send} at={net.state.at} cardPick={!!cardPick} onCards={() => setAside(false)} /> : <Waiting view={view} />}
+            ) : ask && !passing ? <Question view={view} game={game} ask={ask} dice={dice} suggest={suggest} tip={tip} skip={() => setSkip({ left: g.turn !== you })} send={send} at={net.state.at} cardPick={!!cardPick} onCards={() => setAside(false)} /> 
+              : <Waiting view={view} />}
+            {skip && <p className="trayNote">Passing until your turn. <button type="button" className="linkButton" onClick={() => setSkip(null)}>Stop</button></p>}
             </div>
             <p className="trayTail">{g.log.filter((l) => !l.turn).at(-1)?.text}</p>
           </>
@@ -281,7 +312,7 @@ function Aim({ from, to }: { from: number; to: number }) {
   return <svg ref={svg} className="aim" aria-hidden="true">{line && <><path className="aimLine" d={line.d} /><path d={line.tip} /></>}</svg>;
 }
 
-function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook }: { view: View; seat: number; area: string; mine?: boolean; first: number; aimed: boolean; aims?: number; pick?: () => void; onZoom: (z: Zoom) => void; onLook: Dispatch<SetStateAction<number | null>> }) {
+function Seat({ view, seat, area, mine, first, aimed, aims, emote, pick, onZoom, onLook }: { view: View; seat: number; area: string; mine?: boolean; first: number; aimed: boolean; aims?: number; emote?: { n: number; e: number }; pick?: () => void; onZoom: (z: Zoom) => void; onLook: Dispatch<SetStateAction<number | null>> }) {
   const { g } = view;
   const p = g.players[seat], s = view.seats[seat];
   const game = g as unknown as Game;
@@ -310,14 +341,14 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
         {mine && p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
       </div>
       <Floats g={g} seat={seat} from={first} />
+      {emote && <span className="emote" key={emote.n} role="img" aria-label={`${p.name}: ${EMOTES[emote.e][1]}`}>{EMOTES[emote.e][0]}</span>}
     </div>
   );
 }
 
 /** What the dice add up to so far. */
-function Sum({ view, dice }: { view: View; dice: number[] }) {
+function Sum({ view, game, dice }: { view: View; game: Game; dice: number[] }) {
   const r = view.g.roll!;
-  const game = view.g as unknown as Game;
   if (r.kind === "attack") {
     const bonus = scoreBonus(game, r.seat);
     const n = bonus.reduce((a, b) => a + b.n, 0);
@@ -330,20 +361,22 @@ function Sum({ view, dice }: { view: View; dice: number[] }) {
       </p>
     );
   }
+  // What the target would lose if nobody responds.
+  const hit = foreseeRoll(game);
   const ones = r.tn !== 1 && isMatch(game, r, 1) ? dieDamage(game, r, 1) : 0;
   return (
     <p className="sum">
       <span>Target<i> number</i> <b>{r.tn}</b></span>
       <span>Damage <b>{r.total ?? Math.max(0, r.sum + r.perDie * r.count) * r.times}</b></span>
+      {hit && <span className="foreseen" title="What the target loses if nobody responds">{view.g.players[hit.to].name} <b>−{hit.lost}</b>{hit.dies && <Icon name="skull" label="dies" />}</span>}
       {r.tn > 6 ? <small>6{"’"}s count as {r.tn}{ones > 0 && `, 1’s as ${ones}`}</small> : ones > 0 && <small>1{"’"}s count as {ones}</small>}
       {r.rollovers > 0 && <small>Rollover ×{r.rollovers}</small>}
     </p>
   );
 }
 
-function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View; ask: AskData; dice: number[]; send: Send; at: number; cardPick: boolean; onCards: () => void }) {
+function Question({ view, game, ask, dice, suggest, tip, skip, send, at, cardPick, onCards }: { view: View; game: Game; ask: AskData; dice: number[]; suggest?: () => void; tip: string | null; skip: () => void; send: Send; at: number; cardPick: boolean; onCards: () => void }) {
   const { g } = view;
-  const game = g as unknown as Game;
   const clock = <Clock left={view.left} at={at} />;
   if (cardPick) return <div className="actRow"><button type="button" className="btnEpic" onClick={onCards}>Back to your choice</button>{clock}</div>;
   if (ask.kind === "window") return (
@@ -352,7 +385,8 @@ function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View
       <p className="trayNote">{ask.plays.length ? "You may respond: the cards you can play now are lit." : "You may respond."} {clock}</p>
       <div className="actRow">
         {ask.acts.map((a) => <button key={a.id} type="button" className="btnGhost" onClick={() => send({ act: a.id })}>{a.label}</button>)}
-        <button type="button" className="btnEpic blue" onClick={() => send({ pass: true })}>Pass</button>
+        <button type="button" className="btnEpic blue" data-key="Space" onClick={() => send({ pass: true })}>Pass</button>
+        <button type="button" className="btnGhost" data-key="W" onClick={skip}>Pass until my turn</button>
       </div>
     </>
   );
@@ -364,20 +398,28 @@ function Question({ view, ask, dice, send, at, cardPick, onCards }: { view: View
         {ask.acts.map((a) => {
           const n = a.max === 0 ? [] : dice;
           const ok = n.length >= a.min && n.length <= a.max && (!n.length || validAct(game, a.id, n));
-          return <button key={a.id} type="button" className={a.main ? "btnEpic" : "btnGhost"} title={a.hint} disabled={!ok} onClick={() => send({ act: a.id, dice: n })}>{a.id === "go" && n.length ? `Set aside ${n.length}` : a.label}{a.id === "set" && dice.length ? ` ${dice.length}` : ""}</button>;
+          return <button key={a.id} type="button" className={a.main ? "btnEpic" : "btnGhost"} data-key={a.main || a.id === "go" ? "Space" : undefined} title={a.hint} disabled={!ok} onClick={() => send({ act: a.id, dice: n })}>{a.id === "go" && n.length ? `Set aside ${n.length}` : a.label}{a.id === "set" && dice.length ? ` ${dice.length}` : ""}</button>;
         })}
+        {suggest && <button type="button" className="btnGhost" data-key="S" onClick={suggest}>Suggest</button>}
       </div>
+      {suggest && tip && <p className="trayNote">Suggested: {tip.split(":")[0]}.</p>}
       {ask.acts.some((a) => a.hint) && <p className="trayNote">{ask.acts.filter((a) => a.hint).map((a) => `${a.label.split(":")[0]}: ${a.hint}`).join(" ")}</p>}
     </>
   );
   const die = ask.options.some((o) => o.die !== undefined);
+  /** What the damage would do to this player. */
+  const cost = (seat?: number) => {
+    if (!ask.harm || seat === undefined) return null;
+    const { lost, dies } = foresee(game, ask.harm.from, seat, ask.harm.base);
+    return <small className="cost"> −{lost}{dies && <Icon name="skull" label="dies" />}</small>;
+  };
   return (
     <>
       <h3>{ask.title} {clock}</h3>
-      <div className="actRow">
-        {die ? <button type="button" className="btnEpic" disabled={dice.length < ask.min || dice.length > ask.max} onClick={() => send({ pick: dice.map(String) })}>Confirm</button>
-          : ask.options.map((o) => <button key={o.id} type="button" className="btnGhost" onClick={() => send({ pick: [o.id] })}>{o.label}{o.seat === view.you ? " (you)" : ""}</button>)}
-        {ask.min === 0 && <button type="button" className="btnGhost" onClick={() => send({ pick: [] })}>No</button>}
+      <div className="actRow" data-choices={die ? undefined : true}>
+        {die ? <button type="button" className="btnEpic" data-key="Space" disabled={dice.length < ask.min || dice.length > ask.max} onClick={() => send({ pick: dice.map(String) })}>Confirm</button>
+          : ask.options.map((o) => <button key={o.id} type="button" className="btnGhost" onClick={() => send({ pick: [o.id] })}>{o.label}{o.seat === view.you ? " (you)" : ""}{cost(o.seat)}</button>)}
+        {ask.min === 0 && <button type="button" className="btnGhost" data-key="Q" onClick={() => send({ pick: [] })}>No</button>}
       </div>
     </>
   );
@@ -418,8 +460,8 @@ function Picker({ ask, plays, onPlay, picks, setPicks, send, clock, onAside }: {
           })}
         </div>
         <div className="actRow">
-          {many && <button type="button" className="btnEpic" disabled={picks.length < ask.min || picks.length > ask.max} onClick={() => send({ pick: picks })}>Confirm</button>}
-          {ask.min === 0 && <button type="button" className="btnGhost" onClick={() => send({ pick: [] })}>No</button>}
+          {many && <button type="button" className="btnEpic" data-key="Space" disabled={picks.length < ask.min || picks.length > ask.max} onClick={() => send({ pick: picks })}>Confirm</button>}
+          {ask.min === 0 && <button type="button" className="btnGhost" data-key="Q" onClick={() => send({ pick: [] })}>No</button>}
           <button type="button" className="btnGhost" onClick={onAside}>Look at the table</button>
         </div>
       </div>

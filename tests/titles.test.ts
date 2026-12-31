@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { ABILITIES, CLASS_LIST, CLASSES } from "@/game/cards";
 import { newGame, play } from "@/game/engine";
 import RANKS from "@/lib/titles.json";
+import { COMBOS, COUNTERS } from "@/lib/pair-titles";
 import { fitOf, MVP, TITLES, titles, type Ended } from "@/lib/titles";
 
 const NAMES = ["Ann", "Ben", "Cas", "Dee", "Eli", "Flo"];
@@ -15,8 +16,8 @@ const ended = (seed: number): Ended => {
 const quiet = (): Ended => { const g = newGame(1, NAMES); return { ...g, winner: 0, round: 5, players: g.players.map((p) => ({ ...p, hp: 10, max: 30, cards: 0 })), tally: g.tally.map((t) => ({ ...t, dealt: 1, cards: 1 })) }; };
 const got = (g: Ended, seat: number) => titles(g).find((a) => a.seat === seat)!;
 
-test("there are over 100 titles, one for every class, each with three ranks and numbers to go by", () => {
-  expect(TITLES.length).toBeGreaterThan(100);
+test("there are over 200 titles, one for every class, each with three ranks and numbers to go by", () => {
+  expect(TITLES.length).toBeGreaterThan(200);
   expect(new Set(TITLES.map((t) => t.id)).size).toBe(TITLES.length);
   expect(new Set(TITLES.map((t) => t.name)).size).toBe(TITLES.length);
   for (const c of CLASS_LIST) expect(TITLES.some((t) => t.id === c.id)).toBe(true);
@@ -54,6 +55,32 @@ test("a title goes to whoever it fits best, and grows with the number", () => {
   const g = quiet(); g.tally[1].uses = { hunter: [2, 9] }; g.tally[3].deeds.blocked = 60;
   expect(got(g, 1)).toMatchObject({ rank: 3, quote: "Ben was an extremely skilled hunter.", why: "11 Hunter abilities used" });
   expect(got(g, 3)).toMatchObject({ title: { name: "Team protector" }, rank: 3 });
+});
+
+test("50 combos and 25 counters, all of classes and abilities that exist, no pair twice", () => {
+  expect([COMBOS.length, COUNTERS.length]).toEqual([50, 25]);
+  const pairs = [...COMBOS, ...COUNTERS].map(([a, b]) => [a, b]);
+  for (const key of pairs.flat()) { const [id, k = 0] = key.split("."); expect(CLASSES[id]?.abilities[Number(k)], key).toBeTruthy(); }
+  for (const list of [COMBOS, COUNTERS]) expect(new Set(list.map(([a, b]) => [a.split(".")[0], b.split(".")[0]].sort().join())).size).toBe(list.length);
+});
+test("a combo counts on one player and on two allies, but not with an enemy", () => {
+  const g = quiet(); g.tally[0].dealt = 99;
+  g.tally[2].uses = { necromancer: [20], emo: [0, 20] };
+  expect(got(g, 2)).toMatchObject({ title: { name: "Misery loves company" }, rank: 3, why: "Necromancer ×20, Emo ×20" });
+  g.tally[2].uses = { necromancer: [20] }; g.tally[4].uses = { emo: [0, 20] };
+  const a = titles(g).find((x) => x.title.name === "Misery loves company")!;
+  expect([2, 4]).toContain(a.seat); expect(a.why).toBe(a.seat === 2 ? "Necromancer ×20, Eli’s Emo ×20" : "Emo ×20, Cas’s Necromancer ×20");
+  g.tally[4].uses = {}; g.tally[1].uses = { emo: [0, 20] };
+  expect(titles(g).some((x) => x.title.name === "Misery loves company")).toBe(false);
+});
+test("a counter has a title for both ends", () => {
+  const g = quiet(); g.tally[0].dealt = 99;
+  g.tally[2].uses = { "shield-master": [0, 20] }; g.tally[3].uses = { rogue: [20] };
+  expect(got(g, 2)).toMatchObject({ title: { name: "Knife-proof" }, why: "Shield-Master ×20, Dee’s Rogue ×20" });
+  expect(got(g, 3).title.name).toBe("Brought a knife to a shield fight");
+  // Only its second ability gets in the way of Rogue.
+  g.tally[2].uses = { "shield-master": [20, 0] };
+  expect(titles(g).some((x) => x.title.id.includes("shield-master.1"))).toBe(false);
 });
 
 test("the fit always grows with the value", () => {

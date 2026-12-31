@@ -9,6 +9,7 @@
 import { CLASSES } from "@/game/cards";
 import { estimate } from "@/game/luck";
 import type { Game, Tally } from "@/game/types";
+import { COMBOS, COUNTERS } from "./pair-titles";
 import { usesOf } from "./story";
 import RANKS from "./titles.json";
 
@@ -23,6 +24,8 @@ export interface Title {
   /** What the number is, for one and for more. Without it no number is shown. */
   unit?: [string, string];
   value: (f: Facts) => number;
+  /** Instead of the number with its unit. */
+  why?: (f: Facts) => string;
 }
 export interface Award { seat: number; title: Title; rank: 1 | 2 | 3; quote: string; why: string }
 
@@ -107,6 +110,31 @@ const LUCK = (key: "attack" | "damage" | "total", good: boolean) => ({ luck, t }
   const rolls = key === "damage" ? t.luck.damages[0] + t.luck.damages[1] : t.luck.attacks, x = luck[key];
   return x === null || rolls < 3 ? 0 : Math.max(0, Math.round((good ? x : 1 - x) * 100) - 50);
 };
+/** How often the abilities of a class, or only one of them (`class.1`), did something for this player. */
+const usesBy = (t: Tally, key: string) => {
+  const [id, k] = key.split(".");
+  return k ? t.uses[id]?.[Number(k)] ?? 0 : t.uses[id] ? usesOf({ ...t, uses: { [id]: t.uses[id] } })[0].total : 0;
+};
+const most = (g: Ended, among: Ended["players"], key: string) => among.map((p) => ({ p, n: usesBy(g.tally[p.seat], key) })).sort((a, b) => b.n - a.n)[0];
+const classOf = (key: string) => CLASSES[key.split(".")[0]].name;
+/** Two classes that met: `mine` on this player, `other` on one of `among`. As strong as the one that did the least. */
+function met({ t, g, p }: Facts, mine: string, other: string, among: Ended["players"]) {
+  const n = usesBy(t, mine), x = most(g, among, other);
+  return { n: Math.min(n, x.n), why: `${classOf(mine)} ×${n}, ${x.p === p ? "" : `${x.p.name}’s `}${classOf(other)} ×${x.n}` };
+}
+/** A combo counts from either side, so both allies could get the title. */
+const combined = (f: Facts, a: string, b: string) => {
+  const us = [f.p, ...f.mates], x = met(f, a, b, us), y = met(f, b, a, us);
+  return x.n >= y.n ? x : y;
+};
+const foes = ({ g, p }: Facts) => g.players.filter((q) => q.team !== p.team);
+const PAIRS: Title[] = [
+  ...COMBOS.map(([a, b, name, quote]): Title => ({ id: `${a}+${b}`, name, quote, value: (f) => combined(f, a, b).n, why: (f) => combined(f, a, b).why })),
+  ...COUNTERS.flatMap(([a, b, up, down]): Title[] => [
+    { id: `${a}>${b}`, name: up[0], quote: up[1], value: (f) => met(f, a, b, foes(f)).n, why: (f) => met(f, a, b, foes(f)).why },
+    { id: `${b}<${a}`, name: down[0], quote: down[1], value: (f) => met(f, b, a, foes(f)).n, why: (f) => met(f, b, a, foes(f)).why },
+  ]),
+];
 /** What a player was worth to the team. Only used to compare. */
 export const worthOf = (t: Tally) => t.dealt + t.healed + t.deeds.blocked + 5 * (t.kills + t.deeds.saves + t.deeds.revived);
 
@@ -170,8 +198,9 @@ export const TITLES: Title[] = [
   { id: "peace", name: "Pacifist", quote: "{p} {didn't want to hurt anybody|came in peace|brought flowers to a dice fight}.", unit: of("round without dealing damage", "rounds without dealing damage"), value: ({ t, g, d, alive }) => (t.dealt ? 0 : alive ? g.round : d.out) },
   { id: "allround", name: "Swiss army knife", quote: "{p} could do {a bit of everything|everything|everything at once}: hit, heal and protect.", value: ({ t, d }) => Math.min(t.dealt, t.healed, d.blocked) },
   // One for every class, and for some ability cards.
-  ...Object.entries(BY_CLASS).map(([id, [name, quote]]): Title => ({ id, name, quote, unit: [`${CLASSES[id].name} ability used`, `${CLASSES[id].name} abilities used`], value: ({ t }) => (t.uses[id] ? usesOf({ ...t, uses: { [id]: t.uses[id] } })[0].total : 0) })),
+  ...Object.entries(BY_CLASS).map(([id, [name, quote]]): Title => ({ id, name, quote, unit: [`${CLASSES[id].name} ability used`, `${CLASSES[id].name} abilities used`], value: ({ t }) => usesBy(t, id) })),
   ...Object.entries(BY_CARD).map(([id, [name, quote]]): Title => ({ id, name, quote, unit: times, value: ({ t }) => t.uses[id]?.[0] ?? 0 })),
+  ...PAIRS,
 ];
 
 const numbers = (id: string) => (RANKS as Record<string, number[]>)[id] ?? [2, 4, 7, 0];
@@ -196,7 +225,7 @@ function award(f: Facts, title: Title, value: number): Award {
   const rank = Math.min(3, Math.max(1, Math.floor(fitOf(title.id, value)))) as Award["rank"];
   const quote = title.quote.replace(/\{([^{}]*\|[^{}]*)\}/g, (_, all: string) => all.split("|")[rank - 1]).replaceAll("{p}", f.p.name);
   const unit = title.unit?.[value === 1 ? 0 : 1];
-  return { seat: f.p.seat, title, rank, quote, why: unit ? `${value}${unit.startsWith("%") ? "" : " "}${unit}` : "" };
+  return { seat: f.p.seat, title, rank, quote, why: title.why ? title.why(f) : unit ? `${value}${unit.startsWith("%") ? "" : " "}${unit}` : "" };
 }
 /** One title for every player, by seat. */
 export function titles(g: Ended): Award[] {

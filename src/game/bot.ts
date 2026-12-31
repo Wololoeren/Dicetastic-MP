@@ -177,44 +177,58 @@ function attackPlan(g: Game, seat: number) {
   const pain = witch * (1 + anywhere(g, "imp")) * 0.9;
   /** What setting aside a face adds to the attack-score, and what else it brings. */
   const add = [0, 1, 2, 3, 4, 5, 6];
-  const side = [0, shaman * CARD, shaman * CARD, 0, 0, 2 * NEXT * witch - pain, 0];
+  const side = [0, 0, 0, 0, 0, 2 * NEXT * witch - pain, 0];
+  /** What Shaman makes of the first 1 or 2 that is set aside. After that it did its work for this turn: `spent`. */
+  const first = shaman * CARD, already = !!g.roll?.dice.some((d) => d.held && d.v <= 2);
   const rank = (v: number) => 1.9 * add[v] + side[v];
-  const byRank = (dice: number[]) => [...dice].sort((a, b) => rank(b) - rank(a));
+  /** Best dice first. One low die moves up when Shaman pays for it. */
+  const sorted = <T>(items: T[], face: (x: T) => number, spent = already): T[] => {
+    const out = [...items].sort((a, b) => rank(face(b)) - rank(face(a)));
+    const low = first > 0 && !spent ? out.findIndex((x) => face(x) <= 2) : -1;
+    if (low > 0) {
+      const [x] = out.splice(low, 1), worth = rank(face(x)) + first, at = out.findIndex((y) => rank(face(y)) < worth);
+      out.splice(at < 0 ? out.length : at, 0, x);
+    }
+    return out;
+  };
+  const byRank = (dice: number[], spent = already) => sorted(dice, (v) => v, spent);
   const plain = [2, 3, 4, 5, 6].every((v) => rank(v) >= rank(v - 1));
   const worthOf = scoreWorth(g, seat);
-  const key = [worthOf.key, bonus, least, side].join();
+  const key = [worthOf.key, bonus, least, side, first].join();
   let memo = KNOWN.get(key)!;
   if (!memo) {
     if (KNOWN.size > 500) KNOWN.clear();
-    KNOWN.set(key, (memo = new Float64Array(6 * 50).fill(NaN)));
+    KNOWN.set(key, (memo = new Float64Array(2 * 6 * 50).fill(NaN)));
   }
   /** The best number of these dice to set aside, best dice first, and what that is worth. */
   const choose = (dice: number[], sum: number): { k: number; v: number } => {
     const n = dice.length;
-    let k = n, v = -Infinity, s = sum, extra = 0;
+    let k = n, v = -Infinity, s = sum, extra = 0, spent = already;
     for (let i = 1; i <= n; i++) {
       s += add[dice[i - 1]];
       extra += side[dice[i - 1]];
+      if (!spent && dice[i - 1] <= 2) { spent = true; extra += first; }
       if (i < least[n]) continue;
-      const x = extra + thrown(n - i, s);
+      const x = extra + thrown(n - i, s, spent);
       if (x > v) { v = x; k = i; }
     }
     return { k, v };
   };
-  const thrown = (n: number, sum: number): number => {
-    const at = n * 50 + sum;
+  const thrown = (n: number, sum: number, before: boolean): number => {
+    const at = (before ? 300 : 0) + n * 50 + sum;
     if (!Number.isNaN(memo[at])) return memo[at];
     if (!n) return (memo[at] = worthOf.at(Math.max(0, sum + bonus)));
     let v = 0;
     for (const { top, p } of THROWS[n]) {
       // The same as choose(), without making anything: this runs millions of times.
-      const dice = plain ? top : byRank(top);
-      let best = -Infinity, s = sum, extra = 0;
+      const dice = plain && (before || first <= 0) ? top : byRank(top, before);
+      let best = -Infinity, s = sum, extra = 0, spent = before;
       for (let i = 1; i <= n; i++) {
         s += add[dice[i - 1]];
         extra += side[dice[i - 1]];
+        if (!spent && dice[i - 1] <= 2) { spent = true; extra += first; }
         if (i < least[n]) continue;
-        const x = extra + thrown(n - i, s);
+        const x = extra + thrown(n - i, s, spent);
         if (x > best) best = x;
       }
       v += p * best;
@@ -222,13 +236,13 @@ function attackPlan(g: Game, seat: number) {
     memo[at] = v;
     return v;
   };
-  return { rank, byRank, choose };
+  return { sorted, byRank, choose };
 }
 /** What this player does with the attack roll on the table. `reroll` is what a reroll of up to 3 dice gains, and which dice. */
 export function attackDice(g: Game, seat: number, mayReroll = false): { dice: number[]; reroll: { gain: number; dice: number[] } } {
   const roll = g.roll!;
-  const { rank, byRank, choose } = attackPlan(g, seat);
-  const free = freeIdx(roll).sort((a, b) => rank(roll.dice[b].v) - rank(roll.dice[a].v));
+  const { sorted, byRank, choose } = attackPlan(g, seat);
+  const free = sorted(freeIdx(roll), (i) => roll.dice[i].v);
   const faces = free.map((i) => roll.dice[i].v);
   const now = choose(faces, roll.sum);
   const reroll = { gain: -Infinity, dice: [] as number[] };

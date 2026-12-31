@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { storyText } from "@/lib/story";
-import { BOTS, Table, type Save } from "@/net/table";
+import { DEFAULT_OPTIONS, knownOptions, BOTS, Table, type Save } from "@/net/table";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -92,4 +92,10 @@ test("every game has other bots, none with the name of a player", () => {
     expect(names.filter((n) => before.includes(n) || !BOTS.includes(n))).toEqual([]);
     before = names;
   }
+});
+test("the settings of last time come back, except what cannot be chosen any more", () => {
+  expect(DEFAULT_OPTIONS.suggest).toBe(0); expect(knownOptions(null)).toEqual(DEFAULT_OPTIONS); expect(knownOptions("x")).toEqual(DEFAULT_OPTIONS);
+  const mine = { react: 20, think: 0, games: 5, classes: 6, hand: 4, speed: 2, suggest: 1 };
+  expect(knownOptions(mine)).toEqual(mine);
+  expect(knownOptions({ ...mine, hand: 99, speed: "fast", classes: null, other: 1 })).toEqual({ ...mine, hand: DEFAULT_OPTIONS.hand, speed: 1, classes: 4 });
 });

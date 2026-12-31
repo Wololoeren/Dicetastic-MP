@@ -44,7 +44,7 @@ test("a whole tournament: points follow the player, also through a reload", () =
   let t = seated();
   t.seats[0] = { ...human, name: "Ann", token: "a" };
   t.seats[3] = { ...human, name: "Ben", token: "b" };
-  t.options = { react: 0, think: 0, games: 3, classes: 3, hand: 5, speed: 1 };
+  t.options = { react: 0, think: 0, games: 3, classes: 3, hand: 5, speed: 1, suggest: 0 };
   t.start(11);
   const names = t.seats.map((s) => s.name).sort(), sum: Record<string, number> = {};
   for (let game = 1; game <= 3; game++) {
@@ -60,7 +60,7 @@ test("a whole tournament: points follow the player, also through a reload", () =
     const v = t.view(0);
     expect(v.cup!.game).toBe(game);
     expect(Object.fromEntries(ranking(v.cup!.rows).map((r) => [r.name, r.total]))).toEqual(sum);
-    const html = renderToString(createElement(Board, { net: { state: { at: 0, host: true } } as unknown as Net, view: v, play: () => {} }));
+    const html = renderToString(createElement(Board, { net: { state: { emotes: [], at: 0, host: true } } as unknown as Net, view: v, play: () => {} }));
     expect(html).toContain(game < 3 ? "Next game" : "Play again");
     expect(/wins the tournament|share the win/.test(html)).toBe(game === 3);
     expect(storyText(v, t.story(0), new Date())).toContain("TOURNAMENT");

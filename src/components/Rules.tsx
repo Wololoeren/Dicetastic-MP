@@ -37,6 +37,8 @@ export default function Rules({ onClose }: { onClose: () => void }) {
         <p>Roll 6 dice and set aside at least 1 die that matches your target number. Throw the rest again until no more target numbers appear. You may throw matching dice again too, but usually it is best to set them all aside. The sum of the set-aside dice is the damage to your target.</p>
         <h3>At this table</h3>
         <p>When something happens that you could respond to, the game waits for you: play a card, use an Active or pass. First played, first executed. Bots take empty seats, and the seats of players who lose their connection until they are back.</p>
+        <h3>Keyboard</h3>
+        <p><b>1 to 9</b> choose a die, a card or an answer. <b>Space</b> confirms, or passes when you may respond. <b>Q</b> says no, <b>W</b> passes until your turn, and <b>S</b> suggests dice if the host has turned that on in the bot menu.</p>
         <h3>Tournament</h3>
         <p>The host can choose 3, 5 or 7 games. The first game has the teams from the lobby; after that the teams are mixed, and no teams come back. Everybody on the winning team, also the dead, gets the health their whole team has left as points. A draw gives no points. The most points after the last game win; if equal, more games won, then more damage dealt.</p>
         <h3>Glossary</h3>

@@ -7,8 +7,11 @@ import { asset } from "@/lib/assets";
 import { COLUMNS } from "@/lib/story";
 import { useSession } from "@/net/session";
 import { useAudio, type Track } from "./audio";
+import { useAwake } from "./attention";
 import BotMenu from "./BotMenu";
 import Board from "./Board";
+import Coach from "./Coach";
+import Emotes, { EmoteBar } from "./Emotes";
 import GameStats, { SaveLog } from "./GameStats";
 import Gallery from "./Gallery";
 import Icon from "./Icon";
@@ -29,6 +32,7 @@ export default function App() {
   const [developer, setDeveloper] = useState(process.env.NODE_ENV === "development");
   useEffect(() => { if (new URLSearchParams(window.location.search).has("dev")) setDeveloper(true); }, []);
   const [sheet, setSheet] = useState<"rules" | "log" | "statistics" | "leave" | null>(null);
+  useAwake(phase === "game" || phase === "lobby");
   const g = view?.g;
   const last = g && g.phase === "play" && [0, 1].some((t) => g.players.filter((p) => p.team === t && alive(p as unknown as Player)).length === 1);
   const track: Track = phase === "home" ? "title" : !g || g.phase === "setup" || g.phase === "draft" ? "lobby" : last ? "showdown" : (lobby?.code ?? "A").charCodeAt(0) % 2 ? "battle1" : "battle2";
@@ -54,6 +58,7 @@ export default function App() {
           {g && <button type="button" className="barButton logButton" onClick={() => setSheet("log")}>Log</button>}
           <button type="button" className="barButton" onClick={() => setSheet("rules")}>Rules</button>
           {net.state.host && lobby && phase === "game" && <BotMenu options={lobby.options} onChange={net.options} />}
+          {phase === "game" && !net.state.practice && <Emotes net={net} />}
           {sound}
         </span>
       </div>
@@ -61,6 +66,8 @@ export default function App() {
       {phase === "opening" && <p className="lead" role="status">{error ?? "Connecting…"}</p>}
       {phase === "lobby" && <LobbyScreen net={net} />}
       {phase === "game" && view && <Board key={view.cup?.game} net={net} view={view} play={play} />}
+      {phase === "game" && <EmoteBar net={net} />}
+      {phase === "game" && view && net.state.practice && <Coach view={view} />}
       {rules}
       {sheet === "log" && g && (
         <Sheet title="Log" onClose={() => setSheet(null)} foot={<SaveLog net={net} view={view} />}>
@@ -76,7 +83,7 @@ export default function App() {
       )}
       {sheet === "leave" && (
         <Sheet title="Leave the table?" onClose={() => setSheet(null)} foot={<button type="button" className="btnEpic" onClick={() => { setSheet(null); net.leave(); }}>Leave</button>}>
-          <p className="lead">{net.state.host ? "You are the host: the game ends for everybody." : "A bot takes over your seat."}</p>
+          <p className="lead">{net.state.practice ? "This practice game ends." : net.state.host ? "You are the host: the game ends for everybody." : "A bot takes over your seat."}</p>
         </Sheet>
       )}
     </main>
