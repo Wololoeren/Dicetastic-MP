@@ -19,7 +19,7 @@ const WORDS: [string, string][] = [
   ["Choose X of Y", "Draw Y cards, keep X, discard the rest."],
   ["Flip", "Turn a die upside down: 1 and 6, 2 and 5, 3 and 4. A flipped die does not count as rolled."],
   ["Steal", "Take a random card from another player."],
-  ["Limits", "The hand-limit is 3, or 1 for all players while a Berserker is in play. The host chooses a class-limit of 2, 3, 4 or 6. A card such as Goblin overrules it, until that card is gone or stops working. Shared classes do not count. Whoever is over a hand- or class-limit discards down to it at the end of their turn."],
+  ["Limits", "The host chooses a hand-limit of 3, 4, 5 or unlimited, and a class-limit of 2, 3, 4 or 6. A card such as Berserker or Goblin overrules it, until that card is gone or stops working. Shared classes do not count. Whoever is over a hand- or class-limit discards down to it at the end of their turn. Instead of discarding an ability card you may still play it, if it can be played then."],
 ];
 
 export default function Rules({ onClose }: { onClose: () => void }) {

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { asset } from "@/lib/assets";
 import { cleanCode, type Net } from "@/net/session";
-import { CLASS_LIMITS } from "@/game/engine";
+import { CLASS_LIMITS, HAND_LIMITS } from "@/game/engine";
 import { LENGTHS } from "@/net/cup";
 import { SPEEDS } from "@/net/table";
 import { speedName } from "./BotMenu";
@@ -98,6 +98,7 @@ export function LobbyScreen({ net }: { net: Net }) {
           <div className="settings">
             <label>Play<select value={lobby.options.games} onChange={(e) => net.options({ ...lobby.options, games: Number(e.target.value) })}><option value={1}>1 game</option>{LENGTHS.map((n) => <option key={n} value={n}>Tournament of {n} games</option>)}</select></label>
             <label>Class-limit<select value={lobby.options.classes} onChange={(e) => net.options({ ...lobby.options, classes: Number(e.target.value) })}>{CLASS_LIMITS.map((n) => <option key={n} value={n}>{n} classes</option>)}</select></label>
+            <label>Hand-limit<select value={lobby.options.hand} onChange={(e) => net.options({ ...lobby.options, hand: Number(e.target.value) })}>{HAND_LIMITS.map((n) => <option key={n} value={n}>{n ? `${n} cards` : "Unlimited"}</option>)}</select></label>
             <label>Time to respond<select value={lobby.options.react} onChange={(e) => net.options({ ...lobby.options, react: Number(e.target.value) })}>{REACT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label>Time to decide<select value={lobby.options.think} onChange={(e) => net.options({ ...lobby.options, think: Number(e.target.value) })}>{THINK.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label>Bot speed<select value={lobby.options.speed} onChange={(e) => net.options({ ...lobby.options, speed: Number(e.target.value) })}>{SPEEDS.map((n) => <option key={n} value={n}>{speedName(n)}</option>)}</select></label>
@@ -105,7 +106,7 @@ export function LobbyScreen({ net }: { net: Net }) {
           <button type="button" className="btnEpic" onClick={net.start}>Start<small>{bots ? `${bots} ${bots === 1 ? "bot joins" : "bots join"}` : "The table is full"}</small></button>
           <p className="lead" style={{ margin: 0 }}>The game runs in your browser. Keep this tab open while you play.</p>
         </>
-      ) : <p className="lead">Class-limit {lobby.options.classes}. Waiting for the host to start.</p>}
+      ) : <p className="lead">Class-limit {lobby.options.classes}, hand-limit {lobby.options.hand || "unlimited"}. Waiting for the host to start.</p>}
     </section>
   );
 }

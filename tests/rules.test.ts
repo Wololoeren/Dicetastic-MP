@@ -169,6 +169,33 @@ describe("classes", () => {
     expect(left(table({ 0: ["berserker"] }, hands))).toEqual([1, 1, 1]);
     const dead = table({ 5: ["berserker"] }, hands); dead.players[5].hp = 0; expect(left(dead)).toEqual([2, 2, 2]);
   });
+  test("The hand-limit of the game counts, and is unlimited without a choice", () => {
+    const left = (limit?: number, berserker = false) => {
+      const g = table({ 1: berserker ? ["berserker"] : [] }, { 0: ["shield", "bless", "curse", "demote", "level-up", "assist", "supercharged"] });
+      if (limit !== undefined) g.handMax = limit;
+      go(g, I.turnEnd(g, 0)); return g.players[0].hand.length;
+    };
+    expect(left()).toBe(7);
+    expect([0, 3, 4, 5].map((n) => left(n))).toEqual([7, 3, 4, 5]);
+    expect([0, 3, 4, 5].map((n) => left(n, true))).toEqual([1, 1, 1, 1]);
+  });
+  test("Over the hand-limit you may play cards instead of discarding them", () => {
+    const start = (hand: string[]) => { const g = table({}, { 0: hand }); g.handMax = 3; return g; };
+    const limit = (a: Ask) => a.title.startsWith("Hand-limit");
+    // Only what can be played at the end of a turn is offered. Triple class leaves three cards, so nothing is discarded.
+    let g = start(["shield", "bless", "heal", "triple-class"]), offered: string[] = [];
+    go(g, I.turnEnd(g, 0), (a) => { if (!limit(a)) return null; offered = a.plays.map((p) => p.id); return { play: { uid: a.plays.find((p) => p.id === "triple-class")!.uid } }; });
+    expect(offered.sort()).toEqual(["heal", "triple-class"]);
+    expect(g.players[0].hand.map((c) => c.id)).toEqual(["shield", "bless", "heal"]); expect(g.players[0].classes).toHaveLength(3);
+    // Heal belongs to the end of the turn. The other one too many is discarded.
+    g = start(["shield", "bless", "curse", "heal", "assist"]); g.players[0].hp = 10;
+    const uid = (id: string) => g.players[0].hand.find((c) => c.id === id)?.uid;
+    go(g, I.turnEnd(g, 0), (a) => (limit(a) ? (uid("heal") ? { play: { uid: uid("heal")! } } : { pick: [String(uid("bless"))] }) : null));
+    expect(hp(g)[0]).toBe(15); expect(g.players[0].hand.map((c) => c.id)).toEqual(["shield", "curse", "assist"]);
+    // A bot too plays Level up before it throws cards away.
+    g = start(["shield", "bless", "curse", "level-up"]); go(g, I.turnEnd(g, 0), (a) => (limit(a) ? a.bot(0) : null));
+    expect(g.players[0].classes).toHaveLength(1); expect(g.moment).toEqual({ k: "none" });
+  });
   test("Goblin: others discard down to 2 classes; Berserker: hand-limit 1", () => {
     const g = table({ 1: ["goblin"], 0: ["rogue", "mage", "berserker"] }, { 0: ["shield", "bless"] }); go(g, I.turnEnd(g, 0));
     expect(g.players[0].hand).toHaveLength(1); expect(g.players[0].classes).toHaveLength(2);

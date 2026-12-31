@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ABILITIES, CLASSES } from "@/game/cards";
-import { alive as living, classLimit, dieDamage, freeIdx, handLimit, isMatch, mainTarget, minSetAside, playable, scoreBonus, validAct } from "@/game/engine";
+import { alive as living, classLimit, dieDamage, freeIdx, handLimit, isMatch, mainTarget, minSetAside, normalHand, playable, scoreBonus, validAct } from "@/game/engine";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
 import Standings, { champion, NextTeams } from "./Standings";
 import type { Net } from "@/net/session";
@@ -67,7 +67,8 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const [dice, setDice] = useState<number[]>([]);
   const [picks, setPicks] = useState<string[]>([]);
   const [card, setCard] = useState<number | null>(null);
-  const [asWho, setAsWho] = useState<Play | null>(null);
+  /** A card that Sergeant allows to be played as somebody else, and whether to do so was already answered. */
+  const [sergeant, setSergeant] = useState<{ uid: number; yes: boolean } | null>(null);
   const [aside, setAside] = useState(false);
   const [look, setLook] = useState<number | null>(null);
   useSounds(view, play);
@@ -82,12 +83,14 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
   const soon = g.phase === "play" ? playable(game, you, true).filter((p) => !TIMED.has(p.id) && !now.some((n) => n.uid === p.uid)) : [];
   const canPlay = (uid: number) => now.find((p) => p.uid === uid) ?? soon.find((p) => p.uid === uid);
   const playIt = (p: Play, as?: number) => {
-    if (as === undefined && p.as.length > 1) return setAsWho(p);
-    const a = { play: { uid: p.uid, as: as ?? p.as[0] } };
+    if (as === undefined && p.as.some((s) => s !== you)) return setSergeant({ uid: p.uid, yes: false });
+    const a = { play: { uid: p.uid, as: as ?? you } };
     if (ask && now.includes(p)) send(a); else net.interrupt(a);
     setCard(null);
-    setAsWho(null);
+    setSergeant(null);
   };
+  const asked = sergeant && canPlay(sergeant.uid);
+  const others = asked ? asked.as.filter((s) => s !== you) : [];
 
   if (g.phase === "draft") return <Draft view={view} at={net.state.at} send={send} />;
 
@@ -128,10 +131,19 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
               </div>
             )}
             <div className="askPart">
-            {asWho ? (
+            {asked && others.length ? (
               <>
-                <h3>Play {ABILITIES[asWho.id].name} as if who played it?</h3>
-                <div className="actRow">{asWho.as.map((s) => <button key={s} type="button" className="btnGhost" onClick={() => playIt(asWho, s)}>{s === you ? "Me" : g.players[s].name}</button>)}<button type="button" className="btnGhost" onClick={() => setAsWho(null)}>Cancel</button></div>
+                <h3>{sergeant.yes ? `Who plays ${ABILITIES[asked.id].name}?` : "Use Sergeant’s ability?"}</h3>
+                <p className="trayNote">{sergeant.yes ? "The card works as if this player played it. You still make the choices." : asked.as.includes(you) ? `Play ${ABILITIES[asked.id].name} as if another player played it.` : `Right now you can only play ${ABILITIES[asked.id].name} as if another player played it.`}</p>
+                <div className="actRow">
+                  {sergeant.yes ? others.map((s) => <button key={s} type="button" className="btnGhost" onClick={() => playIt(asked, s)}>{g.players[s].name}</button>) : (
+                    <>
+                      <button type="button" className="btnGhost" onClick={() => setSergeant({ uid: asked.uid, yes: true })}>Yes</button>
+                      {asked.as.includes(you) && <button type="button" className="btnEpic" onClick={() => playIt(asked, you)}>No, play it normally</button>}
+                    </>
+                  )}
+                  <button type="button" className="btnGhost" onClick={() => setSergeant(null)}>Cancel</button>
+                </div>
               </>
             ) : ask ? <Question view={view} ask={ask} dice={dice} send={send} at={net.state.at} cardPick={!!cardPick} onCards={() => setAside(false)} /> : <Waiting view={view} />}
             </div>
@@ -172,7 +184,7 @@ export default function Board({ net, view, play }: { net: Net; view: View; play:
       </div>
       <LogPanel net={net} view={view} />
 
-      {cardPick && !aside && <Picker ask={cardPick} picks={picks} setPicks={setPicks} send={send} clock={<Clock left={view.left} at={net.state.at} />} onAside={() => setAside(true)} />}
+      {cardPick && !aside && !others.length && <Picker plays={ask?.plays ?? []} onPlay={playIt} ask={cardPick} picks={picks} setPicks={setPicks} send={send} clock={<Clock left={view.left} at={net.state.at} />} onAside={() => setAside(true)} />}
       {g.shown && g.shown.n > first.shown && (
         <div className="shown" key={g.shown.n}>
           <p>{g.players[g.shown.seat].name}{g.shown.as !== undefined && ` as ${g.players[g.shown.as].name}`}</p>
@@ -275,7 +287,7 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
   const game = g as unknown as Game;
   const dead = g.phase !== "setup" && !alive(p);
   const limit = g.phase === "play" ? classLimit(game, seat) : g.classMax;
-  const hand = g.phase === "play" ? handLimit(game) : 3;
+  const most = normalHand(g), hand = g.phase === "play" ? handLimit(game) : most;
   return (
     <div className={`seat team${p.team}${mine ? " me" : ""}${g.turn === seat && g.phase === "play" ? " now" : ""}${aimed ? " aimed" : ""}${dead ? " dead" : ""}`} style={area ? { gridArea: area } : undefined} data-seat={seat}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") onLook(seat); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") onLook(null); }}
@@ -294,7 +306,7 @@ function Seat({ view, seat, area, mine, first, aimed, aims, pick, onZoom, onLook
         {aimed && <span className="chip cRage"><Icon name="sword" />Target</span>}
         {aims !== undefined && <span className="chip cRage aims"><Icon name="sword" />{"→ "}{g.players[aims].name}</span>}
         {(limit !== g.classMax || (mine && g.phase === "play")) && <span className={`chip limit${limit !== g.classMax ? " overruled" : ""}`} title={limit !== g.classMax ? `Normally ${g.classMax}` : undefined}>Class<i>-limit</i> {limit}</span>}
-        {hand !== 3 && <span className="chip limit">Hand<i>-limit</i> {hand}</span>}
+        {(hand !== most || (mine && g.phase === "play" && hand < Infinity)) && <span className={`chip limit${hand !== most ? " overruled" : ""}`} title={hand !== most ? `Normally ${g.handMax || "unlimited"}` : undefined}>Hand<i>-limit</i> {hand}</span>}
         {mine && p.front.map((c) => <AbilityToken key={c.uid} id={c.id} onClick={() => onZoom({ ability: c.id, copy: c.copy })} />)}
       </div>
       <Floats g={g} seat={seat} from={first} />
@@ -376,7 +388,7 @@ function Waiting({ view }: { view: View }) {
   return <p className="trayNote" role="status">{view.responding ? "Others may respond…" : names.length ? `${names.join(", ")} is deciding…` : " "}</p>;
 }
 
-function Picker({ ask, picks, setPicks, send, clock, onAside }: { ask: AskData; picks: string[]; setPicks: (p: string[]) => void; send: Send; clock: ReactNode; onAside: () => void }) {
+function Picker({ ask, plays, onPlay, picks, setPicks, send, clock, onAside }: { ask: AskData; plays: Play[]; onPlay: (p: Play) => void; picks: string[]; setPicks: (p: string[]) => void; send: Send; clock: ReactNode; onAside: () => void }) {
   const many = ask.max > 1;
   const choose = (id: string) => (many ? setPicks(picks.includes(id) ? picks.filter((x) => x !== id) : [...picks, id]) : send({ pick: [id] }));
   return (
@@ -385,6 +397,19 @@ function Picker({ ask, picks, setPicks, send, clock, onAside }: { ask: AskData; 
         <h3>{ask.title} {clock}</h3>
         <div className="cardRow">
           {ask.options.map((o) => {
+            // Over the hand-limit: a card can still be played instead of discarded.
+            if (ask.safe && o.ability) {
+              const p = plays.find((x) => String(x.uid) === o.id);
+              return (
+                <div key={o.id} className="keepOrPlay">
+                  <AbilityCard id={o.ability} />
+                  <div className="actRow">
+                    {p && <button type="button" className="btnEpic" onClick={() => onPlay(p)}>Play</button>}
+                    <button type="button" className="btnGhost" onClick={() => choose(o.id)}>Discard</button>
+                  </div>
+                </div>
+              );
+            }
             const extra = {
               onClick: () => choose(o.id), pressed: picks.includes(o.id),
               under: <>{o.note && <span className="price">{o.note}</span>}{many && picks.includes(o.id) && <span className="order">{picks.indexOf(o.id) + 1}</span>}</>,

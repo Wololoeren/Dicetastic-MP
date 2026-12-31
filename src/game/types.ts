@@ -124,6 +124,8 @@ export interface Game {
   classesOn: boolean;
   /** The class-limit of this game, unless a card says otherwise. */
   classMax: number;
+  /** The hand-limit of this game, unless a card says otherwise; 0 is unlimited. */
+  handMax: number;
   players: Player[];
   classDeck: string[];
   classDiscard: string[];

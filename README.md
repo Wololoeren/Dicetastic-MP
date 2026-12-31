@@ -20,7 +20,8 @@ some changed cards and starting health. [docs/RULINGS.md](docs/RULINGS.md) lists
   with only what you could see yourself: not which cards others drew.
 - **Luck** at the end compares every throw with the average of the same dice (`src/game/luck.ts`): attack rolls by the attack-score they
   lead to, damage rolls by how many dice show the target number. 50% is average. How well the dice were used doesn't count.
-- The host sets the class-limit: 2, 3, 4 or 6. The bots go by statistics of games with a limit of 4.
+- The host sets the class-limit: 2, 3, 4 or 6. And the hand-limit: 3, 4, 5 or unlimited. The bots go by
+  statistics of games with a class-limit of 4 and an unlimited hand.
 - **Bot speed**: the host sets it before or during the game, up to 3 times as fast. On a player's own turn only the bots' decisions speed up.
 - Every new game or tournament has other bots, with names from Futurama, South Park, and Rick and Morty (`BOTS` in `src/net/table.ts`).
 - **Titles**: at the end everybody gets one of over 100 titles for how they played, with three ranks (`src/lib/titles.ts`). `npm run titles` measures

@@ -44,7 +44,7 @@ test("a whole tournament: points follow the player, also through a reload", () =
   let t = seated();
   t.seats[0] = { ...human, name: "Ann", token: "a" };
   t.seats[3] = { ...human, name: "Ben", token: "b" };
-  t.options = { react: 0, think: 0, games: 3, classes: 3, speed: 1 };
+  t.options = { react: 0, think: 0, games: 3, classes: 3, hand: 5, speed: 1 };
   t.start(11);
   const names = t.seats.map((s) => s.name).sort(), sum: Record<string, number> = {};
   for (let game = 1; game <= 3; game++) {
@@ -52,7 +52,7 @@ test("a whole tournament: points follow the player, also through a reload", () =
     expect(t.over).toBe(true);
     const g = t.g!, health = g.players.filter((p) => p.team === g.winner).reduce((n, p) => n + p.hp, 0);
     for (const p of g.players) sum[p.name] = (sum[p.name] ?? 0) + (p.team === g.winner ? health : 0);
-    expect(g.classMax).toBe(3);
+    expect(g.classMax).toBe(3); expect(g.handMax).toBe(5);
     // The host reloads on the end screen.
     t.stop();
     t = seated(JSON.parse(JSON.stringify(t.save())));

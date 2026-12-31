@@ -1,16 +1,16 @@
 /** Runs one game on the host: clocks, bots, hidden information and saving. Knows nothing about the network. */
-import { CLASS_LIMIT, newGame, play } from "@/game/engine";
+import { CLASS_LIMIT, HAND_LIMIT, newGame, play } from "@/game/engine";
 import { newCup, scores, type Cup, type Row, type Score } from "./cup";
 import type { AbilityInst, Answer, AskData, Game, Gen, LogLine, Play, Player, Step } from "@/game/types";
 
 export interface Seat { name: string; kind: "open" | "human" | "bot"; token?: string; online: boolean; auto: string[]; /** The finished games of a tournament. */ past?: Score[] }
-/** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit, `speed` how many times faster the bots play. */
-export interface Options { react: number; think: number; games: number; classes: number; speed: number }
+/** Seconds to respond to an event, and to take a decision of your own; 0 is no limit. More than 1 game is a tournament. `classes` is the class-limit, `hand` the hand-limit (0 is unlimited), `speed` how many times faster the bots play. */
+export interface Options { react: number; think: number; games: number; classes: number; hand: number; speed: number }
 export const SPEEDS = [1, 1.5, 2, 3];
-export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, speed: 1 };
+export const DEFAULT_OPTIONS: Options = { react: 10, think: 90, games: 1, classes: CLASS_LIMIT, hand: HAND_LIMIT, speed: 1 };
 export interface Save { v: number; code: string; seed: number; seats: Seat[]; options: Options; log: [number, Answer][]; cup?: Cup | null }
 /** Raise it when a change to the rules would make an old save play out differently. */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 /** Rogue, Fishkin and Shield-Master are Actives nobody normally declines. */
 export const AUTO_DEFAULT = ["rogue", "fishkin", "shield-master"];
@@ -120,7 +120,7 @@ export class Table {
     this.changed();
   }
   private begin() {
-    this.g = newGame(this.seed, this.seats.map((s) => s.name), this.options.classes);
+    this.g = newGame(this.seed, this.seats.map((s) => s.name), this.options.classes, this.options.hand);
     this.it = play(this.g);
     this.count = -1;
     this.step = null;

@@ -12,7 +12,9 @@ import { attackDice, bestFlip, botPlay, byShared, byWorth, cardWorth, damageAct,
 import { attackLuck, damageLuck, noLuck } from "./luck";
 import type { AbilityInst, Act, Answer, Ask, ClassInst, Deeds, Fx, Game, Gen, Opt, Play, Player, Roll } from "./types";
 
-export const HAND_LIMIT = 3;
+/** The hand-limits a host can choose from, and the one without a choice; 0 is unlimited. */
+export const HAND_LIMITS = [0, 3, 4, 5];
+export const HAND_LIMIT = 0;
 /** The class-limits a host can choose from, and the one without a choice. */
 export const CLASS_LIMITS = [2, 3, 4, 6];
 export const CLASS_LIMIT = 4;
@@ -76,9 +78,11 @@ function credit(g: Game, id: string, k: number, ok: number | ((c: ClassInst) => 
 function deed(g: Game, seat: number, key: keyof Deeds, n = 1) { g.tally[seat].deeds[key] += n; }
 function record(g: Game, seat: number, key: keyof Deeds, n: number) { const d = g.tally[seat].deeds; d[key] = Math.max(d[key], n); }
 export const noDeeds = (): Deeds => ({ blocked: 0, saves: 0, extra: 0, self: 0, rescue: 0, revived: 0, back: 0, deaths: 0, out: 0, stolen: 0, robbed: 0, drawn: 0, hits: 0, worst: 0, best: 0, miss: 0, fails: 0, good: 0, exact: 0, rollovers: 0, dice: 0, spill: 0, friendly: 0, gained: 0, lost: 0 });
+/** The limit of the game, without Berserker. */
+export const normalHand = (g: Pick<Game, "handMax">) => g.handMax || Infinity;
 /** The same for all players. */
 export function handLimit(g: Game) {
-  return working(g, "berserker").length ? 1 : HAND_LIMIT;
+  return working(g, "berserker").length ? 1 : normalHand(g);
 }
 /** Goblin overrules the limit of the game for as long as it works. */
 export function classLimit(g: Game, seat: number) {
@@ -443,9 +447,21 @@ function* discardAbility(g: Game, seat: number, title: string): Gen<boolean> {
   const [uid] = yield* pick(g, seat, title, handOpts(p.hand), () => [String(worst(p.hand)[0].uid)]);
   const card = p.hand.find((c) => String(c.uid) === uid);
   if (!card) return false;
+  yield* discarding(g, seat, card);
+  return true;
+}
+function* discarding(g: Game, seat: number, card: AbilityInst): Gen {
+  const p = g.players[seat];
   p.hand = p.hand.filter((c) => c !== card);
   if (!(yield* putAway(g, seat, card))) say(g, `${name(g, seat)} discards ${ABILITIES[card.id].name}.`);
-  return true;
+}
+/** Before a bot discards, it plays what it would play at the start of its turn. */
+function lastChance(g: Game, seat: number): Answer | null {
+  const { moment } = g;
+  g.moment = { k: "free" };
+  const a = botPlay(g, seat, playable(g, seat, true));
+  g.moment = moment;
+  return a;
 }
 
 function* pickDeck(g: Game, seat: number, title: string): Gen<"class" | "ability"> {
@@ -1265,11 +1281,20 @@ function* turnEnd(g: Game, seat: number): Gen {
   if (decided(g)) return;
   g.moment = { k: "end", seat };
   yield* window(g, () => `End of ${me.name}'s turn`);
-  g.moment = { k: "none" };
-  while (alive(me) && me.hand.length > handLimit(g)) {
-    if (me.hand.length <= HAND_LIMIT) credit(g, "berserker", 1, () => true);
-    yield* discardAbility(g, seat, `Hand-limit ${handLimit(g)}: discard an ability card`);
+  // It is still the end of the turn, so instead of discarding, cards for that moment and any-time cards may be played.
+  const over = () => alive(me) && !decided(g) && me.hand.length > handLimit(g);
+  while (over()) {
+    const a = yield* ask(g, () => (over() ? {
+      kind: "pick", seats: [seat], safe: true, title: `Hand-limit ${handLimit(g)}: play or discard an ability card`, options: handOpts(me.hand),
+      bot: () => lastChance(g, seat) ?? { seat, pick: [String(worst(me.hand)[0].uid)] },
+    } : null));
+    const card = me.hand.find((c) => String(c.uid) === a?.pick?.[0]);
+    if (!card) break;
+    if (me.hand.length <= normalHand(g)) credit(g, "berserker", 1, () => true);
+    yield* discarding(g, seat, card);
   }
+  if (decided(g)) return;
+  g.moment = { k: "none" };
   while (alive(me) && owned(me).length > classLimit(g, seat)) {
     const mine = owned(me);
     const c = yield* pickClass(g, seat, `Class-limit ${classLimit(g, seat)}: discard a class`, mine, () => byWorth(mine, g).at(-1));
@@ -1329,9 +1354,9 @@ function* turn(g: Game, seat: number): Gen {
 
 /* -------------------------------------------------------------------- game */
 
-export function newGame(seed: number, names: string[], classMax = CLASS_LIMIT): Game {
+export function newGame(seed: number, names: string[], classMax = CLASS_LIMIT, handMax = HAND_LIMIT): Game {
   const g: Game = {
-    rng: seed | 0, uid: 0, n: 0, phase: "setup", round: 0, turn: 0, starter: 0, classesOn: false, classMax,
+    rng: seed | 0, uid: 0, n: 0, phase: "setup", round: 0, turn: 0, starter: 0, classesOn: false, classMax, handMax,
     players: names.map((n, seat) => ({ seat, team: seat % 2, name: n, hp: 0, max: 0, classes: [], hand: [], front: [], target: null })),
     classDeck: [], classDiscard: [], abilityDeck: [], abilityDiscard: [], piles: [], starterRolls: [], roll: null, hit: null,
     moment: { k: "none" }, usedTurn: [], usedRound: [], fx: [], log: [], tally: names.map(() => ({ dealt: 0, roll: 0, kills: 0, taken: 0, healed: 0, cards: 0, uses: {}, luck: noLuck(), deeds: noDeeds() })), shown: null, winner: null,

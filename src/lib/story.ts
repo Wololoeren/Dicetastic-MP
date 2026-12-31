@@ -10,7 +10,7 @@ export function storyText(view: View, lines: LogLine[], when: Date, code?: strin
   const { g, you, cup } = view;
   const over = g.phase === "over";
   const out = [
-    "DICETASTIC", when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }), ...(code ? [`Table ${code}`] : []), ...(cup ? [`Game ${cup.game} of ${cup.games} of a tournament`] : []), `Class-limit ${g.classMax}`, "",
+    "DICETASTIC", when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }), ...(code ? [`Table ${code}`] : []), ...(cup ? [`Game ${cup.game} of ${cup.games} of a tournament`] : []), `Class-limit ${g.classMax}`, `Hand-limit ${g.handMax || "unlimited"}`, "",
     !over ? `Not finished yet: round ${g.round}` : g.winner === "draw" ? `Draw in round ${g.round}` : `Team ${"AB"[g.winner as number]} won in round ${g.round}`, "",
   ];
   for (const team of [0, 1]) {

@@ -17,7 +17,7 @@ const draw = (view: View) => renderToString(createElement(Board, { net: { state:
 function seated() {
   const t = new Table("TEST", () => {});
   t.seats[0] = { ...t.seats[0], name: "Host", kind: "human", token: "h", online: true };
-  t.options = { react: 0, think: 0, games: 1, classes: 4, speed: 1 };
+  t.options = { react: 0, think: 0, games: 1, classes: 4, hand: 0, speed: 1 };
   return t;
 }
 function random(a: number) {
@@ -26,7 +26,7 @@ function random(a: number) {
 
 for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) test(`somebody who does random things at random moments never gets stuck (${seed})`, () => {
   const R = random(seed), one = <T,>(a: T[]) => a[Math.floor(R() * a.length)], some = <T,>(a: T[], min: number, max: number) => [...a].sort(() => R() - 0.5).slice(0, min + Math.floor(R() * (max - min + 1)));
-  const t = seated(); t.start(seed * 31);
+  const t = seated(); t.options.hand = seed % 2 ? 3 : 0; t.start(seed * 31);
   for (let i = 0; i < 9000 && !t.over; i++) {
     const v = seen(t), a = v.ask;
     if (a || i % 25 === 0) draw(v);
