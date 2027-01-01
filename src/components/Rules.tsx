@@ -28,7 +28,7 @@ export default function Rules({ onClose }: { onClose: () => void }) {
       <div className="rules">
         <p>Two teams of 3 sit around the table in alternating order. A team wins when every enemy is dead. If everybody is dead, it is a draw.</p>
         <h3>Before the first round</h3>
-        <p>The highest roll chooses a starting player. Clockwise, everyone chooses one of 7 piles with 1 class card and 1 ability card. Your first class sets your starting health.</p>
+        <p>The highest roll chooses a starting player. Everyone chooses one of 7 piles with 1 class card and 1 ability card. Counted clockwise from the starting player, the order is 1st, 2nd, 4th, 3rd, 6th, 5th, so that choosing first is no advantage for a team. Your first class sets your starting health.</p>
         <p>In round 0 all classes are disabled, and nobody attacks. In turn order, everyone may play ability cards, only in their own turn. From round 1 on you may play them in any turn.</p>
         <h3>Attack roll</h3>
         <p>Roll 6 dice. After each throw, set aside at least 1 die and throw the rest again, until all are set aside. Their sum is your attack-score.</p>

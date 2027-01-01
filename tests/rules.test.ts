@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { botPlay } from "@/game/bot";
-import { foresee, foreseeRoll, internals as I, mainTarget, minSetAside, newGame, playable, scoreBonus, sergeantMatters } from "@/game/engine";
+import { draftOrder, foresee, foreseeRoll, internals as I, mainTarget, minSetAside, newGame, play, playable, scoreBonus, sergeantMatters } from "@/game/engine";
 import { attackLuck, damageLuck, estimate, noLuck } from "@/game/luck";
 import { usesOf } from "@/lib/story";
 import type { Answer, Ask, Game, Gen } from "@/game/types";
@@ -535,4 +535,16 @@ test("what the titles go by: damage prevented, lives saved, health given, spillo
   g.players[0].hp = 3; go(g, I.deal(g, 1, 0, 7, "")); expect(d(0).deaths).toBe(1); expect(d(1).spill).toBe(4);
   go(g, I.revive(g, 0, "x", 4)); expect(d(0).back).toBe(1); expect(d(4).revived).toBe(1);
   go(g, I.deal(g, 2, 4, 3, "")); expect(d(2).friendly).toBe(3); expect(g.tally[2].dealt).toBe(0);
+});
+
+test("the draft: the other team chooses twice in a row", () => {
+  expect(draftOrder({ starter: 0 })).toEqual([0, 1, 3, 2, 5, 4]);
+  expect(draftOrder({ starter: 4 })).toEqual([4, 5, 1, 0, 3, 2]);
+  const g = newGame(3, NAMES), it = play(g), seen: number[] = [];
+  for (let r = it.next(); g.phase !== "play"; ) {
+    const ask = r.value && "ask" in r.value ? r.value.ask : null;
+    if (ask && g.phase === "draft") seen.push(ask.seats[0]);
+    r = it.next(ask ? ask.bot(ask.seats[0]) : null);
+  }
+  expect(seen).toEqual(draftOrder(g));
 });

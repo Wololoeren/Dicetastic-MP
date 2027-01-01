@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ABILITIES, CLASSES } from "@/game/cards";
 import { attackDice, damageAct, warlockCost } from "@/game/bot";
-import { alive as living, classLimit, dieDamage, foresee, foreseeRoll, freeIdx, handLimit, isMatch, mainTarget, minSetAside, normalHand, playable, scoreBonus, sergeantMatters, validAct } from "@/game/engine";
+import { alive as living, classLimit, dieDamage, draftOrder, foresee, foreseeRoll, freeIdx, handLimit, isMatch, mainTarget, minSetAside, normalHand, playable, scoreBonus, sergeantMatters, validAct } from "@/game/engine";
 import { EMOTES } from "@/net/session";
 import { useAlert, useKeys } from "./attention";
 import type { AskData, Answer, ClassInst, Game, Play, Player } from "@/game/types";
@@ -482,7 +482,7 @@ function Starter({ view }: { view: View }) {
 
 function Draft({ view, at, send }: { view: View; at: number; send: Send }) {
   const { g, ask, you } = view;
-  const order = [0, 1, 2, 3, 4, 5].map((i) => (g.starter + i) % 6);
+  const order = draftOrder(g);
   return (
     <section className="choice">
       <h2 className="sectionTitle"><span>{ask ? "Choose one pile" : "Drafting"}</span></h2>

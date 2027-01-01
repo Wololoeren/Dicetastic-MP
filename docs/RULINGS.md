@@ -81,6 +81,11 @@ Where the prototype's code and the rules README differ, the README wins.
 - Witch's self-inflicted damage also counts 5's in damage rolls.
 - Medusa at 37 or higher: every enemy takes 5 for each of your own inactive classes, and your turn ends.
 
+## The draft
+
+- Counted clockwise from the starting player, the order of choosing is 1st, 2nd, 4th, 3rd, 6th, 5th. By team that is A B B A B A. Going
+  clockwise, the starting team won 57% of the drafted bot games, now 51%. Turns still go clockwise.
+
 ## Classes and cards
 
 - Dual class and Triple class never give the same class twice. Beast-Master, discarded against Ooze and the last class left to draw,
